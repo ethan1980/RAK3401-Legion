@@ -984,10 +984,10 @@ index 37e37bb..3ae5a1e 100644
  } // namespace legion
 diff --git a/src/modules/LegionObservationPolicy.h b/src/modules/LegionObservationPolicy.h
 new file mode 100644
-index 0000000..decb86b
+index 0000000..3d722a8
 --- /dev/null
 +++ b/src/modules/LegionObservationPolicy.h
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,333 @@
 +#pragma once
 +
 +#include <algorithm>
@@ -1015,7 +1015,11 @@ index 0000000..decb86b
 +{
 +    if (used >= size)
 +        return false;
-+    const int written = std::snprintf(out + used, size - used, format, args...);
++    int written;
++    if constexpr (sizeof...(Args) == 0)
++        written = std::snprintf(out + used, size - used, "%s", format);
++    else
++        written = std::snprintf(out + used, size - used, format, args...);
 +    if (written < 0 || static_cast<size_t>(written) >= size - used)
 +        return false;
 +    used += written;

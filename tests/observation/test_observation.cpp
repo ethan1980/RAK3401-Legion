@@ -167,6 +167,10 @@ static void test_full_width_watch_and_saturation()
 
 int main()
 {
+    char literal[32];
+    size_t literalSize = 0;
+    assert(observationAppend(literal, sizeof(literal), literalSize, "100% %n literal"));
+    assert(std::strcmp(literal, "100% %n literal") == 0);
     ApiReadBudget bytes(UINT32_MAX - 2);
     assert(bytes.allow(0)); // Unsigned elapsed time across the millis wrap.
     for (unsigned i = 0; i < 1024; ++i) {

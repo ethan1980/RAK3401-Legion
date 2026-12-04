@@ -148,6 +148,8 @@ def prepare_release(directory, commit):
             commands += ["arm", "disarm"]
         if level >= (0, 7, 2):
             commands += ["daily", "position", "listchannels", "dracarys"]
+        if level >= (0, 7, 3):
+            commands += ["hopstats", "relays", "watch", "sys"]
         dcdc = manifest.get("dcdc_validation") or {}
         if not (
             manifest.get("remote_control") is True
@@ -181,9 +183,11 @@ def prepare_release(directory, commit):
                     "apc_battery_conservation",
                 )
             )
-            and manifest.get("apc_candidate_stage") == ("S2" if level >= (0, 6, 5) else "S1")
+            and manifest.get("apc_candidate_stage")
+            == ("S2" if level >= (0, 6, 5) else "S1")
             and manifest.get("apc_modes") == ["off", "observe", "shadow", "on"]
-            and manifest.get("apc_boot_mode") == ("saved-arm-or-off" if level >= (0, 7, 2) else "off")
+            and manifest.get("apc_boot_mode")
+            == ("saved-arm-or-off" if level >= (0, 7, 2) else "off")
             and all(
                 manifest.get(name) is False
                 for name in (
@@ -228,9 +232,11 @@ def prepare_release(directory, commit):
                     "daily_status",
                 )
             )
-            and manifest.get("apc_candidate_stage") == ("S2" if level >= (0, 6, 5) else "S1")
+            and manifest.get("apc_candidate_stage")
+            == ("S2" if level >= (0, 6, 5) else "S1")
             and manifest.get("apc_modes") == ["off", "observe", "shadow", "on"]
-            and manifest.get("apc_boot_mode") == ("saved-arm-or-off" if level >= (0, 7, 2) else "off")
+            and manifest.get("apc_boot_mode")
+            == ("saved-arm-or-off" if level >= (0, 7, 2) else "off")
             and manifest.get("remote_channel_psk_format")
             == "canonical-base64-1-16-32-bytes"
             and manifest.get("daily_status_interval_seconds") == 86400
@@ -254,47 +260,116 @@ def prepare_release(directory, commit):
             )
     if level >= (0, 6, 5):
         if not (
-            manifest.get("commit") == (
-                "d0f4096788545fb3c5e22d2a7e52ac6c268caac1"
-                if level >= (0, 7, 2)
-                else "a8f6f580476f0884965bc24fc94e6c0f24867dcb"
-                if level >= (0, 7, 1)
-                else "d5f16191ca28b01b5024f590f04a67f25d66f1b1"
+            manifest.get("commit")
+            == (
+                "65961e2cd524f1746e855357c1991a9d3f639892"
+                if level >= (0, 7, 3)
+                else (
+                    "d0f4096788545fb3c5e22d2a7e52ac6c268caac1"
+                    if level >= (0, 7, 2)
+                    else (
+                        "a8f6f580476f0884965bc24fc94e6c0f24867dcb"
+                        if level >= (0, 7, 1)
+                        else "d5f16191ca28b01b5024f590f04a67f25d66f1b1"
+                    )
+                )
             )
             and manifest.get("apc_adaptive_rf_power") is True
             and manifest.get("apc_rf_minimum_dbm") == 21
             and manifest.get("antispam") is True
-            and manifest.get("antispam_boot_mode") == ("saved-arm-or-observe" if level >= (0, 7, 2) else "observe")
+            and manifest.get("antispam_boot_mode")
+            == ("saved-arm-or-observe" if level >= (0, 7, 2) else "observe")
             and manifest.get("antispam_modes") == ["off", "observe", "on"]
             and manifest.get("antispam_quarantine_seconds") == 600
             and manifest.get("antispam_persistent_settings") is (level >= (0, 7, 2))
             and manifest.get("daily_status_antispam") is True
         ):
-            raise ValueError(f"Legion {version} requires the approved base, S2, antispam startup policy and daily status")
+            raise ValueError(
+                f"Legion {version} requires the approved base, S2, antispam startup policy and daily status"
+            )
     if level >= (0, 7, 2) and not (
         manifest.get("apc_persistent_settings") is True
-        and all(manifest.get(key) is True for key in (
-            "short_name_selectors", "daily_query", "position_query", "channel_list_query",
-            "persistent_arm", "persistence_report", "drakarys",
-        ))
+        and all(
+            manifest.get(key) is True
+            for key in (
+                "short_name_selectors",
+                "daily_query",
+                "position_query",
+                "channel_list_query",
+                "persistent_arm",
+                "persistence_report",
+                "drakarys",
+            )
+        )
     ):
-        raise ValueError("Legion 0.7.2 requires named selectors, read-only queries, persistent arm and Drakarys")
+        raise ValueError(
+            "Legion 0.7.2 requires named selectors, read-only queries, persistent arm and Drakarys"
+        )
+    if level >= (0, 7, 3):
+        required = {
+            "cxx_standard": 20,
+            "zerohop_recency": True,
+            "rf_hopstats": True,
+            "rf_relays": True,
+            "rf_counters_saturating": True,
+            "rf_receive_scope": "physical-lora-frames-home-profile",
+            "rf_relay_identity": "last-relay-byte",
+            "watch": True,
+            "watch_capacity": 4,
+            "watch_report_pages": 4,
+            "watch_persistent": False,
+            "system_diagnostics": True,
+            "sys_flash_writes": False,
+            "cc310_warm_session_ms": 100,
+            "cc310_warm_session_serialized": True,
+            "api_reader_byte_budget": 1024,
+            "api_reader_time_budget_ms": 5,
+            "api_reader_frame_budget": 1,
+            "developer_profiling": False,
+            "debug_logging": False,
+        }
+        if any(
+            manifest.get(key) != value or type(manifest.get(key)) is not type(value)
+            for key, value in required.items()
+        ):
+            raise ValueError(
+                "Legion 0.7.3 requires bounded passive RF/WATCH, read-only SYS and production optimization settings"
+            )
     if level == (0, 6, 5):
         if manifest.get("scramble") is not False:
             raise ValueError("Legion 0.6.5 defers Scramble")
-        if not all(manifest.get(key) is True for key in ("hardware_tested", "ota_hardware_tested", "apc_hardware_tested", "antispam_hardware_tested")):
-            raise ValueError("Legion 0.6.5 publication requires candidate hardware/OTA/APC/antispam validation")
+        if not all(
+            manifest.get(key) is True
+            for key in (
+                "hardware_tested",
+                "ota_hardware_tested",
+                "apc_hardware_tested",
+                "antispam_hardware_tested",
+            )
+        ):
+            raise ValueError(
+                "Legion 0.6.5 publication requires candidate hardware/OTA/APC/antispam validation"
+            )
     if level >= (0, 6, 6) and not (
         manifest.get("name_ignore") is True
         and manifest.get("scramble") is True
         and manifest.get("scramble_duration_seconds") == 3600
     ):
-        raise ValueError(f"Legion {version} requires persistent name ignores and 60-minute Scramble")
+        raise ValueError(
+            f"Legion {version} requires persistent name ignores and 60-minute Scramble"
+        )
     if level >= (0, 7, 0) and not all(
         manifest.get(key) is True
-        for key in ("daily_battery_balance", "daily_mesh_health", "cpu_thermal_hibernation", "hibernation_notices")
+        for key in (
+            "daily_battery_balance",
+            "daily_mesh_health",
+            "cpu_thermal_hibernation",
+            "hibernation_notices",
+        )
     ):
-        raise ValueError(f"Legion {version} requires the expanded DAILY, thermal protection and hibernation notices")
+        raise ValueError(
+            f"Legion {version} requires the expanded DAILY, thermal protection and hibernation notices"
+        )
     spi_mhz = manifest.get("spi_hz", 4000000) // 1000000
     if level >= (0, 7, 1) and not (
         manifest.get("daily_unique_estimates") is True
@@ -303,7 +378,9 @@ def prepare_release(directory, commit):
         and manifest.get("fixed_position_notice_first_seconds") == 300
         and manifest.get("fixed_position_notice_repeat_seconds") == 43200
     ):
-        raise ValueError(f"Legion {version} requires DAILY estimates, failed-save cleanup and fixed-position notices")
+        raise ValueError(
+            f"Legion {version} requires DAILY estimates, failed-save cleanup and fixed-position notices"
+        )
     features = f"This release includes bulk SPI at **{spi_mhz} MHz**.\n\n"
     if level >= (0, 5, 0):
         features += (
@@ -440,13 +517,22 @@ def prepare_release(directory, commit):
             "reception was not verified. Physical interrupted-write testing remains pending.\n\n"
         )
     if alpha or (0, 6, 1) <= level < (0, 6, 5):
-        release_notes = (Path(__file__).resolve().parents[1] / "RELEASE_NOTES.md").read_text()
+        release_notes = (
+            Path(__file__).resolve().parents[1] / "RELEASE_NOTES.md"
+        ).read_text()
         sections = re.split(r"^---[ \t]*$", release_notes, flags=re.MULTILINE)
         heading = rf"^# Legion {re.escape(version)}(?:\s|$)"
-        features = next(
-            (section.strip() for section in sections if re.match(heading, section.lstrip())),
-            release_notes.strip(),
-        ) + "\n\n"
+        features = (
+            next(
+                (
+                    section.strip()
+                    for section in sections
+                    if re.match(heading, section.lstrip())
+                ),
+                release_notes.strip(),
+            )
+            + "\n\n"
+        )
         for name in (
             "README.md",
             "COMMANDS.md",
@@ -481,8 +567,8 @@ def prepare_release(directory, commit):
         source = f"https://github.com/ethan1980/RAK3401-Legion/blob/{commit}"
         features = (
             "Emergency release on the same Meshtastic base as Legion 0.6.5.\n\n"
-            "- **Ignore by name.** Use `/ignore name !nodeid \"Long name\"`, "
-            "`/unignorename !nodeid \"Long name\"` and `/ignorelist names !nodeid [page]`. "
+            '- **Ignore by name.** Use `/ignore name !nodeid "Long name"`, '
+            '`/unignorename !nodeid "Long name"` and `/ignorelist names !nodeid [page]`. '
             "Exact long-name rules survive reboot and can catch newly announced NodeIDs.\n"
             "- **Scramble.** Send `/scramble !nodeid` on LegionRF. The selected node silences "
             "LoRa, Bluetooth and USB data for 60 minutes, then restarts. "
@@ -509,23 +595,38 @@ def prepare_release(directory, commit):
             f"[English manual]({source}/docs/Legion-English-friendly-user-manual.pdf)\n\n"
         )
     if level >= (0, 7, 1):
-        release_notes = (Path(__file__).resolve().parents[1] / "RELEASE_NOTES.md").read_text()
+        release_notes = (
+            Path(__file__).resolve().parents[1] / "RELEASE_NOTES.md"
+        ).read_text()
         sections = re.split(r"^---[ \t]*$", release_notes, flags=re.MULTILINE)
         heading = rf"^# Legion {re.escape(version)}(?:\s|$)"
-        features = next(
-            (section.strip() for section in sections if re.match(heading, section.lstrip())),
-            sections[0].strip(),
-        ) + "\n\n"
+        features = (
+            next(
+                (
+                    section.strip()
+                    for section in sections
+                    if re.match(heading, section.lstrip())
+                ),
+                sections[0].strip(),
+            )
+            + "\n\n"
+        )
         source = f"https://github.com/ethan1980/RAK3401-Legion/blob/{commit}/"
-        features = re.sub(r"\]\((?!https?://)([^)]+)\)", lambda match: f"]({source}{match[1]})", features)
+        features = re.sub(
+            r"\]\((?!https?://)([^)]+)\)",
+            lambda match: f"]({source}{match[1]})",
+            features,
+        )
     prerelease = level < (0, 6, 1) or "-" in version
     downloads = (
         f"- **[OTA ZIP - nRF Connect](https://github.com/ethan1980/RAK3401-Legion/releases/download/legion-v{version}-{commit[:7]}/{ota[0]})**\n"
         f"- **[UF2 - USB](https://github.com/ethan1980/RAK3401-Legion/releases/download/legion-v{version}-{commit[:7]}/{uf2[0]})**\n\n"
         if level >= (0, 7, 2)
-        else "- Firmware packages: see the release assets.\n\n"
-        if level >= (0, 4, 2)
-        else f"- USB firmware: `{uf2[0]}`\n- Wireless firmware: `{ota[0]}`\n\n"
+        else (
+            "- Firmware packages: see the release assets.\n\n"
+            if level >= (0, 4, 2)
+            else f"- USB firmware: `{uf2[0]}`\n- Wireless firmware: `{ota[0]}`\n\n"
+        )
     )
     return {
         "tag": f"legion-v{version}-{commit[:7]}",
@@ -535,7 +636,11 @@ def prepare_release(directory, commit):
             (
                 "Experimental firmware for the RAK3401 1W with RAK13302.\n\n"
                 if prerelease
-                else "Stable firmware for the RAK3401 1W with RAK13302.\n\n"
+                else (
+                    "Firmware for the RAK3401 1W with RAK13302.\n\n"
+                    if level >= (0, 7, 3)
+                    else "Stable firmware for the RAK3401 1W with RAK13302.\n\n"
+                )
             )
             + f"- Legion version: `{version}`\n"
             f"- Meshtastic base: `{upstream}`, commit `{manifest['commit']}`\n"

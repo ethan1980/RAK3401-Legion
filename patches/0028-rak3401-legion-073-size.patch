@@ -1,0 +1,17 @@
+diff --git a/src/DebugConfiguration.h b/src/DebugConfiguration.h
+index dab445b..c90b6f7 100644
+--- a/src/DebugConfiguration.h
++++ b/src/DebugConfiguration.h
+@@ -83,7 +83,12 @@ extern MemGet memGet;
+ // "Reusing slot aged %.3fs TRACE %s"). RedirectablePrint::write() already
+ // mirrors every log character to RTT when USE_SEGGER is set.
+ #if defined(DEBUG_PORT) && !defined(DEBUG_MUTE)
++// The dedicated Legion production image keeps INFO and faults, without hot-path DEBUG I/O.
++#if !RAK3401_LEGION_CONTROL || LEGION_DEBUG_LOGGING
+ #define LOG_DEBUG(...) DEBUG_PORT.log(MESHTASTIC_LOG_LEVEL_DEBUG, __VA_ARGS__)
++#else
++#define LOG_DEBUG(...) ((void)0)
++#endif
+ #define LOG_INFO(...) DEBUG_PORT.log(MESHTASTIC_LOG_LEVEL_INFO, __VA_ARGS__)
+ #define LOG_WARN(...) DEBUG_PORT.log(MESHTASTIC_LOG_LEVEL_WARN, __VA_ARGS__)
+ #define LOG_ERROR(...) DEBUG_PORT.log(MESHTASTIC_LOG_LEVEL_ERROR, __VA_ARGS__)

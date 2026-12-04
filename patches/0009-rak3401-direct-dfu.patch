@@ -231,10 +231,10 @@ index 0f1eb52..f881655 100644
 +extern "C" void legionDfuInstall(BLECharacteristic *characteristic);
 +extern "C" void legionDfuProcess();
 diff --git a/src/platform/nrf52/NRF52Bluetooth.cpp b/src/platform/nrf52/NRF52Bluetooth.cpp
-index 068c142..9d07545 100644
+index 70fad16..abb9119 100644
 --- a/src/platform/nrf52/NRF52Bluetooth.cpp
 +++ b/src/platform/nrf52/NRF52Bluetooth.cpp
-@@ -119,8 +119,13 @@ class QuiescingBLEDfu : public BLEDfu
+@@ -118,8 +118,13 @@ class QuiescingBLEDfu : public BLEDfu
      err_t begin() override
      {
          err_t err = BLEDfu::begin();

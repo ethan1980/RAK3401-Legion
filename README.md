@@ -9,9 +9,9 @@
 </p>
 
 Meshtastic firmware for the **RAK3401 1W with RAK13302**.
-Current release: **Legion 0.7.2**, based on Meshtastic **v2.8.3.d0f4096**
-at [`d0f4096`](https://github.com/meshtastic/firmware/commit/d0f4096788545fb3c5e22d2a7e52ac6c268caac1).
-The node reports **`2.8.3.Legion0.7.2`**.
+Current release: **Legion 0.7.3**, based on Meshtastic **v2.8.3.65961e2 Alpha**
+at [`65961e2`](https://github.com/meshtastic/firmware/commit/65961e2cd524f1746e855357c1991a9d3f639892).
+The node reports **`2.8.3.Legion0.7.3`**.
 
 Legion focuses on this kit's radio operation, energy resilience and private
 remote tools. Current consumption and battery-life gains have not been measured.
@@ -20,8 +20,8 @@ remote tools. Current consumption and battery-life gains have not been measured.
 
 | Feature | What it does | Hardware status |
 | --- | --- | --- |
-| [Remote node tools](COMMANDS.md#command-reference) | Provides private telemetry, remote traceroute, text messages, scheduled restarts, direct RF peer lists, ignore-list management and secondary-channel editing. | Commands, including the 0.7.2 additions and short-name selection, tested on HW. |
-| [Boot diagnostics](COMMANDS.md#boot-fields) | Reports reset evidence and first boot voltages. | Boot queries confirmed on hardware. |
+| [Remote node tools](COMMANDS.md#command-reference) | Provides private telemetry, remote traceroute, text messages, scheduled restarts, direct RF peer lists with age, hop/relay reports, passive WATCH, ignore-list management and secondary-channel editing. | Existing commands through 0.7.2 tested on HW; 0.7.3 RF tools pending HW. |
+| [Boot and system diagnostics](COMMANDS.md#system-diagnostics) | `/boot` reports startup evidence; `/sys` adds uptime, heap and the current task’s minimum stack margin in bytes. | Boot queries confirmed previously; `/sys` pending HW. |
 | [Manual rescue backup](RECOVERY.md) | Saves configuration explicitly and restores it after confirmed essential preference loss; reports whether the backup is current. | Backup commands and manual restoration observed. |
 | [APC — Adaptive Power Control](APC.md) | Combines S1 relay budgeting with S2 per-packet RF reductions for eligible third-party relays. | Mode commands checked on hardware; S2 RF output and savings unmeasured. |
 | [Antispam](ANTISPAM.md) | Detects primary-channel broadcast-text bursts and temporarily quarantines abusive origins; default OBSERVE. | Commands and modes tested on HW. |
@@ -45,6 +45,12 @@ LoRa validation and recovery of interrupted XModem file transfers. The owner con
 the new commands, including `/dracarys`, short-name selection, permanent arming and
 persistence counters tested on HW on 23 November 2026. The base migration and new
 signing path retain separate pending verification.
+
+The 0.7.3 migration preserves upstream radio, queue and CC310 changes, uses C++20,
+and adds bounded serial API reads and coordinated 100 ms CC310 session reuse.
+Production builds keep INFO, warnings and errors while compiling out DEBUG
+traces; development profiling is off. These changes and the six approved design
+blocks are pending HW verification in 0.7.3; automated checks are not RF or power measurements.
 
 CC310, bulk SPI, flash persistence, REG1 DC/DC, CPU thermal hibernation and the fixed-position warning are
 [automatic features](AUTOMATIC-FEATURES.md): no activation command or app setting
@@ -72,6 +78,10 @@ parentheses. A name such as PSVR is only an example, never part of the command.
 /telemetry !nodeid | shortname
 /boot !nodeid | shortname
 /components !nodeid | shortname
+/sys !nodeid | shortname
+/hopstats !nodeid | shortname
+/relays (!nodeid | shortname) [page]
+/watch list !nodeid | shortname
 /daily !nodeid | shortname
 /position !nodeid | shortname
 /listchannels !nodeid | shortname
@@ -105,7 +115,7 @@ notice when it returns.
 ## Build from source
 
 The repository contains the Legion patches and profile; `upstream.json` pins the
-Meshtastic source. Requires Git, Python 3.12, a C++17 compiler and OpenSSL development
+Meshtastic source. Requires Git, Python 3.12, a C++20 compiler and OpenSSL development
 headers, plus access to PlatformIO dependencies.
 
 ```bash
@@ -119,6 +129,9 @@ python scripts/build.py --target legion
 
 Packages appear in `dist/legion`. `--target baseline` builds the unchanged
 `rak3401-1watt` reference. The scripts build and package; they do not flash a node.
+
+CI checks both targets on `release/legion-*` branches before promotion. Only
+`main` publishes a release after builds and asset validation succeed.
 
 ## The story behind Legion
 

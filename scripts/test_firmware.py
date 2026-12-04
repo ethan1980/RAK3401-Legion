@@ -11,6 +11,11 @@ from test_control import run_control_tests, run_dcdc_tests
 from test_hardware import run_hardware_tests
 from test_apc import run_apc_tests
 from test_traffic import run_traffic_tests
+from test_observation import (
+    run_observation_tests,
+    run_stream_reader_tests,
+    run_profiler_tests,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
@@ -28,7 +33,7 @@ SOURCES = (
 def run_tests(firmware, *, leak_check=True):
     compiler = shutil.which("g++") or shutil.which("clang++")
     if not compiler:
-        raise RuntimeError("A C++17 host compiler is required for the firmware checks")
+        raise RuntimeError("A C++20 host compiler is required for the firmware checks")
     with tempfile.TemporaryDirectory(prefix="legion-native-") as folder:
         directory = Path(folder)
         for name in SOURCES:
@@ -41,7 +46,7 @@ def run_tests(firmware, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
@@ -77,6 +82,9 @@ def run_tests(firmware, *, leak_check=True):
     run_hardware_tests(firmware, compiler, leak_check=leak_check)
     run_apc_tests(firmware, compiler, leak_check=leak_check)
     run_traffic_tests(firmware, compiler, leak_check=leak_check)
+    run_observation_tests(firmware, compiler, leak_check=leak_check)
+    run_stream_reader_tests(firmware, compiler, leak_check=leak_check)
+    run_profiler_tests(firmware, compiler, leak_check=leak_check)
 
 
 def run_dfu_tests(firmware, compiler, *, leak_check=True):
@@ -91,7 +99,7 @@ def run_dfu_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
@@ -168,7 +176,7 @@ def run_engine_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
@@ -217,7 +225,7 @@ def run_recovery_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
@@ -268,7 +276,7 @@ def run_telemetry_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",

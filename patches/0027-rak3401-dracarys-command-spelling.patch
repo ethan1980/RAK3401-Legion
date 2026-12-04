@@ -1,19 +1,8 @@
-diff --git a/src/modules/LegionControlPolicy.h b/src/modules/LegionControlPolicy.h
---- a/src/modules/LegionControlPolicy.h
-+++ b/src/modules/LegionControlPolicy.h
-@@ -406,7 +406,7 @@
-     else if (parser.token("/ignorelist"))
-         result.command = parser.token("names") ? ControlCommand::IgnoreNameList : ControlCommand::IgnoreList;
- #if RAK3401_LEGION_TRAFFIC
--    else if (parser.token("/drakarys"))
-+    else if (parser.token("/dracarys"))
-         result.command = ControlCommand::Drakarys;
-     else if (parser.token("/spamlist"))
-         result.command = ControlCommand::SpamList;
 diff --git a/src/modules/LegionControlModule.cpp b/src/modules/LegionControlModule.cpp
+index 242eedb..68a44f8 100644
 --- a/src/modules/LegionControlModule.cpp
 +++ b/src/modules/LegionControlModule.cpp
-@@ -884,7 +884,7 @@
+@@ -884,7 +884,7 @@ void LegionControlModule::execute(const Pending &command, uint32_t now)
          switch (request.command) {
  #if RAK3401_LEGION_TRAFFIC
          case legion::ControlCommand::Drakarys:
@@ -22,3 +11,16 @@ diff --git a/src/modules/LegionControlModule.cpp b/src/modules/LegionControlModu
              break;
          case legion::ControlCommand::Guard:
              usage = "Usage: /guard status|observe|on|off !legionid; /guard clear !legionid !peerid";
+diff --git a/src/modules/LegionControlPolicy.h b/src/modules/LegionControlPolicy.h
+index f6d1212..37e37bb 100644
+--- a/src/modules/LegionControlPolicy.h
++++ b/src/modules/LegionControlPolicy.h
+@@ -406,7 +406,7 @@ inline ControlRequest parseControl(const uint8_t *data, size_t size, uint32_t ow
+     else if (parser.token("/ignorelist"))
+         result.command = parser.token("names") ? ControlCommand::IgnoreNameList : ControlCommand::IgnoreList;
+ #if RAK3401_LEGION_TRAFFIC
+-    else if (parser.token("/drakarys"))
++    else if (parser.token("/dracarys"))
+         result.command = ControlCommand::Drakarys;
+     else if (parser.token("/spamlist"))
+         result.command = ControlCommand::SpamList;

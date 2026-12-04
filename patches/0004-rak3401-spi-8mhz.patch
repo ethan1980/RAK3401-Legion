@@ -1,8 +1,8 @@
 diff --git a/src/mesh/RadioInterface.cpp b/src/mesh/RadioInterface.cpp
-index 7a84b89..1afa73f 100644
+index 9172406..1272d4d 100644
 --- a/src/mesh/RadioInterface.cpp
 +++ b/src/mesh/RadioInterface.cpp
-@@ -384,6 +384,8 @@ std::unique_ptr<RadioInterface> initLoRa()
+@@ -387,6 +387,8 @@ std::unique_ptr<RadioInterface> initLoRa()
  
  #if ARCH_PORTDUINO
      SPISettings loraSpiSettings(portduino_config.spiSpeed, MSBFIRST, SPI_MODE0);

@@ -1,5 +1,5 @@
 diff --git a/src/mesh/MeshService.cpp b/src/mesh/MeshService.cpp
-index d3c0cba..6b16de9 100644
+index a064eb9..679744f 100644
 --- a/src/mesh/MeshService.cpp
 +++ b/src/mesh/MeshService.cpp
 @@ -428,7 +428,8 @@ ErrorCode MeshService::sendQueueStatusToPhone(const meshtastic_QueueStatus &qs,
@@ -13,10 +13,10 @@ index d3c0cba..6b16de9 100644
          return ERRNO_DISABLED;
      }
 diff --git a/src/mesh/NodeDB.h b/src/mesh/NodeDB.h
-index 31c496d..4b053a5 100644
+index 45b59e5..3e072b5 100644
 --- a/src/mesh/NodeDB.h
 +++ b/src/mesh/NodeDB.h
-@@ -385,6 +385,7 @@ class NodeDB
+@@ -392,6 +392,7 @@ class NodeDB
      /// Declare that config.lora holds a temporary radio switch - a beacon keying up on another preset.
      /// While set the committed slot is pinned, so neither the switch nor its restore reads as a move.
      void setLoraSlotTransient(bool transient) { loraSlotTransient = transient; }
@@ -25,7 +25,7 @@ index 31c496d..4b053a5 100644
      void addFromContact(const meshtastic_SharedContact);
  
 diff --git a/src/mesh/RadioLibInterface.cpp b/src/mesh/RadioLibInterface.cpp
-index 4b32451..c8d8aa8 100644
+index f6752a6..9ec5c33 100644
 --- a/src/mesh/RadioLibInterface.cpp
 +++ b/src/mesh/RadioLibInterface.cpp
 @@ -3,6 +3,10 @@
@@ -39,7 +39,7 @@ index 4b32451..c8d8aa8 100644
  #include "MeshTypes.h"
  #include "NodeDB.h"
  #include "PowerMon.h"
-@@ -897,6 +901,10 @@ meshtastic_MeshPacket *RadioLibInterface::handleTransmitInterrupt()
+@@ -914,6 +918,10 @@ meshtastic_MeshPacket *RadioLibInterface::handleTransmitInterrupt()
  #endif
  #if RAK3401_LEGION_TRAFFIC
      legionTrafficTxEnded(sendingPacket, true);
@@ -50,7 +50,7 @@ index 4b32451..c8d8aa8 100644
  #endif
      // Null if we forced the device into standby, which already completed the
      // send.
-@@ -1131,6 +1139,9 @@ void RadioLibInterface::handleReceiveInterrupt(const CapturedRxInfo *captured)
+@@ -1148,6 +1156,9 @@ void RadioLibInterface::handleReceiveInterrupt(const CapturedRxInfo *captured)
  
              airTime->logAirtime(RX_LOG, rxMsec);
  
@@ -60,7 +60,7 @@ index 4b32451..c8d8aa8 100644
              deliverToReceiver(mp);
          }
      }
-@@ -1627,14 +1638,17 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
+@@ -1644,14 +1655,17 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
  
      /* NOTE: Minimize the actions before startTransmit() to keep the time between
               channel scan and actual transmit as low as possible to avoid collisions. */
@@ -82,7 +82,7 @@ index 4b32451..c8d8aa8 100644
          // Never reaches completeSending(), so any per-packet radio state has to be released here.
          RadioTxHooks::packetReleased(this, txp);
 diff --git a/src/mesh/ReliableRouter.cpp b/src/mesh/ReliableRouter.cpp
-index f2c71bb..1d01c4a 100644
+index 52a8105..adfac28 100644
 --- a/src/mesh/ReliableRouter.cpp
 +++ b/src/mesh/ReliableRouter.cpp
 @@ -9,6 +9,9 @@
@@ -95,8 +95,8 @@ index f2c71bb..1d01c4a 100644
  
  // ReliableRouter::ReliableRouter() {}
  
-@@ -179,6 +182,11 @@ void ReliableRouter::sniffReceived(const meshtastic_MeshPacket *p, const meshtas
-             !(isFromUs(p) && p->transport_mechanism == meshtastic_MeshPacket_TransportMechanism_TRANSPORT_MQTT)) {
+@@ -187,6 +190,11 @@ void ReliableRouter::sniffReceived(const meshtastic_MeshPacket *p, const meshtas
+               !isLoRaTransport(p->transport_mechanism))) {
              LOG_DEBUG("Received a %s for 0x%08x, stopping retransmissions", ackId ? "ACK" : "NAK", ackId);
              if (ackId) {
 +#if RAK3401_LEGION_CONTROL
@@ -108,10 +108,10 @@ index f2c71bb..1d01c4a 100644
                  // M3: an end-to-end ACK proves the directed route to the ACK's sender currently works,
                  // so clear its failure count and refresh freshness (keeps a good route pinned).
 diff --git a/src/mesh/Router.cpp b/src/mesh/Router.cpp
-index ccf129d..0c58e42 100644
+index f092aa2..25efc8d 100644
 --- a/src/mesh/Router.cpp
 +++ b/src/mesh/Router.cpp
-@@ -489,7 +489,7 @@ ErrorCode Router::sendLocal(meshtastic_MeshPacket *p, RxSource src)
+@@ -565,7 +565,7 @@ ErrorCode Router::sendLocal(meshtastic_MeshPacket *p, RxSource src)
  ErrorCode Router::send(meshtastic_MeshPacket *p)
  {
  #if RAK3401_LEGION_CONTROL
@@ -120,7 +120,7 @@ index ccf129d..0c58e42 100644
          packetPool.release(p);
          return ERRNO_DISABLED;
      }
-@@ -823,7 +823,7 @@ static bool legionDropsAuthenticated(const meshtastic_MeshPacket &packet)
+@@ -899,7 +899,7 @@ static bool legionDropsAuthenticated(const meshtastic_MeshPacket &packet)
  RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
  {
  #if RAK3401_LEGION_CONTROL

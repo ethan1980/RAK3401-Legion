@@ -60,6 +60,7 @@ class NodeDB
         return true;
     }
     uint32_t getNodeNum() const { return ownNode; }
+    uint8_t getLastByteOfNodeNum(uint32_t id) const { return (id & 255) ? id & 255 : 255; }
     bool validPosition = false;
     bool hasValidPosition(const meshtastic_NodeInfoLite *) const { return validPosition; }
     uint32_t knownSigner = 0;

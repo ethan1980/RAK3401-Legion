@@ -2,6 +2,8 @@
 #include <cstddef>
 #include <cstdint>
 #define RAK3401_LEGION_CC310 1
+#define RAK3401_LEGION_CONTROL 1
+#define HAS_FREE_RTOS 1
 #define RAK3401_LEGION_BOOT 1
 #define RAK3401_LEGION_COMPONENTS 1
 #define RAK3401_LEGION_FLASH 1

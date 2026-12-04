@@ -1,5 +1,5 @@
 diff --git a/src/mesh/LegionPersistence.cpp b/src/mesh/LegionPersistence.cpp
-index 41885ab17e28d699f1688f1338f8c2c10899b886..f75adab9e8d97e320d1363bfa84271c0cfb3b5ca 100644
+index 41885ab..f75adab 100644
 --- a/src/mesh/LegionPersistence.cpp
 +++ b/src/mesh/LegionPersistence.cpp
 @@ -87,6 +87,11 @@ bool legionSaveProto(const char *filename, size_t protoSize, const pb_msgdesc_t
@@ -15,7 +15,7 @@ index 41885ab17e28d699f1688f1338f8c2c10899b886..f75adab9e8d97e320d1363bfa84271c0
  {
      LOG_INFO("Legion protobuf saves: checked=%u unchanged=%u saved=%u failed=%u", (unsigned)checks.load(),
 diff --git a/src/mesh/LegionPersistence.h b/src/mesh/LegionPersistence.h
-index 67914b163e643ddd61b94428909d65b195c2f300..7024ce32b7753a5a2b134f4d614ce7be380bf075 100644
+index 67914b1..7024ce3 100644
 --- a/src/mesh/LegionPersistence.h
 +++ b/src/mesh/LegionPersistence.h
 @@ -8,5 +8,9 @@
@@ -29,7 +29,7 @@ index 67914b163e643ddd61b94428909d65b195c2f300..7024ce32b7753a5a2b134f4d614ce7be
  void legionLogPersistenceStats();
  #endif
 diff --git a/src/mesh/LegionRecoveryPolicy.h b/src/mesh/LegionRecoveryPolicy.h
-index e918d96e9828b664527adcc00c91cec47b4c9fe6..d490baad0fd5781f6549a33bc142f57948e819b7 100644
+index e918d96..d490baa 100644
 --- a/src/mesh/LegionRecoveryPolicy.h
 +++ b/src/mesh/LegionRecoveryPolicy.h
 @@ -1,12 +1,13 @@
@@ -85,7 +85,7 @@ index e918d96e9828b664527adcc00c91cec47b4c9fe6..d490baad0fd5781f6549a33bc142f579
  }
 diff --git a/src/modules/LegionAutoArm.cpp b/src/modules/LegionAutoArm.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b36fd54e378e3aba9a5c518e3421127b1bedb653
+index 0000000..b36fd54
 --- /dev/null
 +++ b/src/modules/LegionAutoArm.cpp
 @@ -0,0 +1,52 @@
@@ -143,7 +143,7 @@ index 0000000000000000000000000000000000000000..b36fd54e378e3aba9a5c518e3421127b
 +#endif
 diff --git a/src/modules/LegionAutoArm.h b/src/modules/LegionAutoArm.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..825ba39ce3640e9813609810263f6f00a6ad9b52
+index 0000000..825ba39
 --- /dev/null
 +++ b/src/modules/LegionAutoArm.h
 @@ -0,0 +1,9 @@
@@ -157,7 +157,7 @@ index 0000000000000000000000000000000000000000..825ba39ce3640e9813609810263f6f00
 +bool legionWriteAutoArm(bool enabled);
 +#endif
 diff --git a/src/modules/LegionControlModule.cpp b/src/modules/LegionControlModule.cpp
-index aa1f452669b14fe2498095cf0339b04dfe48be19..242eedb43b57a25049801d010c7b759e5ce53262 100644
+index aa1f452..242eedb 100644
 --- a/src/modules/LegionControlModule.cpp
 +++ b/src/modules/LegionControlModule.cpp
 @@ -3,6 +3,8 @@
@@ -469,7 +469,7 @@ index aa1f452669b14fe2498095cf0339b04dfe48be19..242eedb43b57a25049801d010c7b759e
                                        // during radio silence.
      if (spamReport.valid && Throttle::hasElapsed(spamReport.createdAt, legion::CONTROL_SNAPSHOT_MS))
 diff --git a/src/modules/LegionControlModule.h b/src/modules/LegionControlModule.h
-index 6b7b2703be466703a3fd85d45a65e726d81263d3..cfb653e3f73497ed772b9a8de87de0f536622910 100644
+index 6b7b270..cfb653e 100644
 --- a/src/modules/LegionControlModule.h
 +++ b/src/modules/LegionControlModule.h
 @@ -51,7 +51,7 @@ class LegionControlModule : public SinglePortModule, private concurrency::OSThre
@@ -517,7 +517,7 @@ index 6b7b2703be466703a3fd85d45a65e726d81263d3..cfb653e3f73497ed772b9a8de87de0f5
  #endif
  
 diff --git a/src/modules/LegionControlPolicy.h b/src/modules/LegionControlPolicy.h
-index 6251ea689b9e4c90a9bd988615838fccb6893686..f6d1212bffb2a3d71799800963fdea18ba7d2213 100644
+index 6251ea6..f6d1212 100644
 --- a/src/modules/LegionControlPolicy.h
 +++ b/src/modules/LegionControlPolicy.h
 @@ -59,6 +59,9 @@ enum class ControlCommand : uint8_t {
@@ -642,7 +642,7 @@ index 6251ea689b9e4c90a9bd988615838fccb6893686..f6d1212bffb2a3d71799800963fdea18
                         (result.command == ControlCommand::CreateChannel ? parser.key(result) : parser.end());
 diff --git a/src/modules/LegionNodeSelector.h b/src/modules/LegionNodeSelector.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..e1865be0b424a12fdfa9b21be749a0b7c2acd9ff
+index 0000000..e1865be
 --- /dev/null
 +++ b/src/modules/LegionNodeSelector.h
 @@ -0,0 +1,56 @@
@@ -703,7 +703,7 @@ index 0000000000000000000000000000000000000000..e1865be0b424a12fdfa9b21be749a0b7
 +}
 +} // namespace legion
 diff --git a/src/modules/LegionTelemetryModule.cpp b/src/modules/LegionTelemetryModule.cpp
-index 10b4a3997706e235fc1f6eb24c2227e2c3b3ea0e..5c3eaedab2138ee57a4f10ec053769bc493f67c3 100644
+index 10b4a39..5c3eaed 100644
 --- a/src/modules/LegionTelemetryModule.cpp
 +++ b/src/modules/LegionTelemetryModule.cpp
 @@ -67,9 +67,9 @@ ProcessMessage LegionTelemetryModule::handleReceived(const meshtastic_MeshPacket
@@ -719,7 +719,7 @@ index 10b4a3997706e235fc1f6eb24c2227e2c3b3ea0e..5c3eaedab2138ee57a4f10ec053769bc
          accepted = true;
          targeted = true;
 diff --git a/src/modules/LegionTelemetryPolicy.h b/src/modules/LegionTelemetryPolicy.h
-index d80b47efbff90a1a2094ed48251653a31fdf08cc..1be709f80b20ef818bee65e3d89cbbc70dfac906 100644
+index d80b47e..1be709f 100644
 --- a/src/modules/LegionTelemetryPolicy.h
 +++ b/src/modules/LegionTelemetryPolicy.h
 @@ -1,6 +1,7 @@
@@ -766,7 +766,7 @@ index d80b47efbff90a1a2094ed48251653a31fdf08cc..1be709f80b20ef818bee65e3d89cbbc7
  
  class TelemetryRequestGate
 diff --git a/src/platform/nrf52/LegionComponents.cpp b/src/platform/nrf52/LegionComponents.cpp
-index 84b83f6d73fad267459d890285a73323ed07677f..d6c1840f21964ebb164d9c23703c3f1deec017e3 100644
+index 84b83f6..d6c1840 100644
 --- a/src/platform/nrf52/LegionComponents.cpp
 +++ b/src/platform/nrf52/LegionComponents.cpp
 @@ -5,6 +5,7 @@
@@ -796,7 +796,7 @@ index 84b83f6d73fad267459d890285a73323ed07677f..d6c1840f21964ebb164d9c23703c3f1d
  }
  #endif
 diff --git a/src/platform/nrf52/NRF52CryptoEngine.cpp b/src/platform/nrf52/NRF52CryptoEngine.cpp
-index 8f2cb89f629b7d948b983c1f7a56c4a76fcaa1ec..bba2b1886af1332e96c2f95eb395e63c9d6a8553 100644
+index 8f2cb89..bba2b18 100644
 --- a/src/platform/nrf52/NRF52CryptoEngine.cpp
 +++ b/src/platform/nrf52/NRF52CryptoEngine.cpp
 @@ -140,11 +140,15 @@ class NRF52CryptoEngine : public CryptoEngine

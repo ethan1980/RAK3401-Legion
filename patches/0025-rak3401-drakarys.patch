@@ -1,5 +1,5 @@
 diff --git a/src/mesh/MeshPacketQueue.cpp b/src/mesh/MeshPacketQueue.cpp
-index d570b50..c470505 100644
+index 31ef3d7..0dac9d1 100644
 --- a/src/mesh/MeshPacketQueue.cpp
 +++ b/src/mesh/MeshPacketQueue.cpp
 @@ -105,6 +105,14 @@ meshtastic_MeshPacket *MeshPacketQueue::dequeue()
@@ -17,9 +17,9 @@ index d570b50..c470505 100644
  meshtastic_MeshPacket *MeshPacketQueue::getFront()
  {
      if (empty()) {
-@@ -229,4 +237,4 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
+@@ -248,4 +256,4 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
+     }
  
-     // If the back packet's priority is not lower, no replacement occurs
      return false;
 -}
 \ No newline at end of file
@@ -46,10 +46,10 @@ index 3d3902c..aec5edb 100644
 \ No newline at end of file
 +};
 diff --git a/src/mesh/RadioInterface.cpp b/src/mesh/RadioInterface.cpp
-index 7812560..9249b00 100644
+index 746cb3e..66823e9 100644
 --- a/src/mesh/RadioInterface.cpp
 +++ b/src/mesh/RadioInterface.cpp
-@@ -1522,7 +1522,7 @@ void RadioInterface::limitPower(int8_t loraMaxPower)
+@@ -1634,7 +1634,7 @@ void RadioInterface::limitPower(int8_t loraMaxPower)
      power = resolveTxPower(config.lora.tx_power, loraMaxPower);
  }
  
@@ -58,7 +58,7 @@ index 7812560..9249b00 100644
  {
      int8_t power = requested;
      uint8_t maxPower = 255; // No limit
-@@ -1530,7 +1530,7 @@ int8_t RadioInterface::resolveTxPower(int8_t requested, int8_t loraMaxPower) con
+@@ -1642,7 +1642,7 @@ int8_t RadioInterface::resolveTxPower(int8_t requested, int8_t loraMaxPower) con
      if (myRegion->powerLimit)
          maxPower = myRegion->powerLimit;
  
@@ -68,10 +68,10 @@ index 7812560..9249b00 100644
          power = maxPower;
      }
 diff --git a/src/mesh/RadioInterface.h b/src/mesh/RadioInterface.h
-index d975844..ab73114 100644
+index 5c8a640..54f5449 100644
 --- a/src/mesh/RadioInterface.h
 +++ b/src/mesh/RadioInterface.h
-@@ -330,7 +330,7 @@ class RadioInterface
+@@ -343,7 +343,7 @@ class RadioInterface
       * This function should be called by subclasses after setting their desired power.  It might lower it
       */
      void limitPower(int8_t MAX_POWER);
@@ -81,10 +81,10 @@ index d975844..ab73114 100644
      /**
       * Save the frequency we selected for later reuse.
 diff --git a/src/mesh/RadioLibInterface.cpp b/src/mesh/RadioLibInterface.cpp
-index c8d8aa8..095297e 100644
+index 9ec5c33..62b8a97 100644
 --- a/src/mesh/RadioLibInterface.cpp
 +++ b/src/mesh/RadioLibInterface.cpp
-@@ -742,6 +742,9 @@ void RadioLibInterface::onNotify(uint32_t notification)
+@@ -755,6 +755,9 @@ void RadioLibInterface::onNotify(uint32_t notification)
                      RadioSequence seq(this);
                      // Listen-before-talk: a CAD preamble scan immediately before we key up.
                      LOG_DEBUG_RADIO("CAD arm");
@@ -94,7 +94,7 @@ index c8d8aa8..095297e 100644
                      scanForTx = txp;
                      const bool channelActive = isChannelActive();
                      scanForTx = nullptr;
-@@ -753,7 +756,8 @@ void RadioLibInterface::onNotify(uint32_t notification)
+@@ -766,7 +769,8 @@ void RadioLibInterface::onNotify(uint32_t notification)
                          setTransmitDelay();
                      }
  #if RAK3401_LEGION_TRAFFIC
@@ -104,7 +104,7 @@ index c8d8aa8..095297e 100644
                          rearmReceive();
                          setTransmitDelay(); // A mode or quarantine changed while CAD was
                                              // running; scan again.
-@@ -766,7 +770,16 @@ void RadioLibInterface::onNotify(uint32_t notification)
+@@ -779,7 +783,16 @@ void RadioLibInterface::onNotify(uint32_t notification)
                                              Time::getMillis() - peekHoldStart);
                          // Send any outgoing packets we have ready as fast as possible to keep the time between channel scan and
                          // actual transmission as short as possible
@@ -122,10 +122,10 @@ index c8d8aa8..095297e 100644
                          startSend(txp);
                          LOG_TRACE("%d packets in TX queue", txQueue.getMaxLen() - txQueue.getFree());
 diff --git a/src/mesh/SX126xInterface.cpp b/src/mesh/SX126xInterface.cpp
-index 6c3910b..cfff3cc 100644
+index 0cbed09..d3d5c53 100644
 --- a/src/mesh/SX126xInterface.cpp
 +++ b/src/mesh/SX126xInterface.cpp
-@@ -696,7 +696,10 @@ template <typename T> bool SX126xInterface<T>::isChannelActive()
+@@ -697,7 +697,10 @@ bool SX126xInterface::isChannelActive()
          const int8_t nominal = config.lora.tx_power;
          const int8_t requested = legionTrafficTxPower(scanForTx, nominal);
          if (!legionPowerValid || legionAppliedTarget != requested) {

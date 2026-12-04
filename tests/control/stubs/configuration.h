@@ -28,6 +28,7 @@ constexpr int meshtastic_MeshPacket_decoded_tag = 1;
 constexpr int meshtastic_MeshPacket_encrypted_tag = 2;
 constexpr int meshtastic_PortNum_TEXT_MESSAGE_COMPRESSED_APP = 7;
 constexpr int meshtastic_PortNum_NODEINFO_APP = 4;
+constexpr int meshtastic_PortNum_ADMIN_APP = 6;
 constexpr int RX_SRC_RADIO = 0;
 using RxSource = int;
 constexpr int meshtastic_PortNum_TEXT_MESSAGE_APP = 1;
@@ -95,6 +96,9 @@ struct _meshtastic_MeshPacket {
     int transport_mechanism = 0;
     bool has_rx_rssi = false, via_mqtt = false;
     float rx_snr = 0;
+    int32_t rx_rssi = -90;
+    uint8_t relay_node = 0;
+    Payload encrypted;
     Decoded decoded;
 };
 using meshtastic_MeshPacket = _meshtastic_MeshPacket;

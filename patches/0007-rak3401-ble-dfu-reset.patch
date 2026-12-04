@@ -133,10 +133,10 @@ index 0000000..0f1eb52
 +
 +extern "C" void legionDfuControlWrite(uint16_t connHandle, BLECharacteristic *characteristic, ble_gatts_evt_write_t *request);
 diff --git a/src/platform/nrf52/NRF52Bluetooth.cpp b/src/platform/nrf52/NRF52Bluetooth.cpp
-index ca826f7..068c142 100644
+index 93cb1a3..70fad16 100644
 --- a/src/platform/nrf52/NRF52Bluetooth.cpp
 +++ b/src/platform/nrf52/NRF52Bluetooth.cpp
-@@ -13,6 +13,9 @@
+@@ -12,6 +12,9 @@
  #include <InternalFileSystem.h>
  #include <bluefruit.h>
  #include <utility/bonding.h>
@@ -146,7 +146,7 @@ index ca826f7..068c142 100644
  static BLEService meshBleService = BLEService(BLEUuid(MESH_SERVICE_UUID_16));
  static BLECharacteristic fromNum = BLECharacteristic(BLEUuid(FROMNUM_UUID_16));
  static BLECharacteristic fromRadio = BLECharacteristic(BLEUuid(FROMRADIO_UUID_16));
-@@ -95,6 +98,9 @@ class QuiescingBLEDfu : public BLEDfu
+@@ -94,6 +97,9 @@ class QuiescingBLEDfu : public BLEDfu
  
      static void onControlWrite(uint16_t conn_hdl, BLECharacteristic *chr, ble_gatts_evt_write_t *request)
      {
@@ -156,7 +156,7 @@ index ca826f7..068c142 100644
          // Only START_DFU resets, and the library reads this byte without checking len, so match it exactly.
          if (request->data[0] != 1) {
              libraryCb(conn_hdl, chr, request);
-@@ -106,6 +112,7 @@ class QuiescingBLEDfu : public BLEDfu
+@@ -105,6 +111,7 @@ class QuiescingBLEDfu : public BLEDfu
          InternalFS._unlockFS();
          startDfu(conn_hdl, chr, request);
          spiLock->unlock();

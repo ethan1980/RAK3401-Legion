@@ -1,8 +1,8 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index 2b58bd1..e81c249 100644
+index d5951c1..49c5f47 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -368,12 +368,19 @@ void printInfo()
+@@ -369,12 +369,19 @@ void printInfo()
      LOG_INFO("S:B:%d,%s,%s,%s", HW_VENDOR, optstr(APP_VERSION), optstr(APP_ENV), optstr(APP_REPO));
  }
  #ifndef PIO_UNIT_TESTING
@@ -23,7 +23,7 @@ index 2b58bd1..e81c249 100644
      pinMode(LED_POWER, OUTPUT);
      digitalWrite(LED_POWER, LED_STATE_ON);
 diff --git a/src/mesh/RadioLibInterface.cpp b/src/mesh/RadioLibInterface.cpp
-index 3bbd9de..4470037 100644
+index 8d4b17c..82e4e36 100644
 --- a/src/mesh/RadioLibInterface.cpp
 +++ b/src/mesh/RadioLibInterface.cpp
 @@ -16,6 +16,10 @@
@@ -37,7 +37,7 @@ index 3bbd9de..4470037 100644
  #if ARCH_PORTDUINO
  #include "PortduinoGlue.h"
  #include "meshUtils.h"
-@@ -181,7 +185,11 @@ bool RadioLibInterface::canSendImmediately()
+@@ -191,7 +195,11 @@ bool RadioLibInterface::canSendImmediately()
          }
          return false;
      } else
@@ -49,7 +49,7 @@ index 3bbd9de..4470037 100644
  }
  
  uint32_t RadioLibInterface::maxRxFrameMsec()
-@@ -1533,7 +1541,14 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
+@@ -1550,7 +1558,14 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
  
      /* NOTE: Minimize the actions before startTransmit() to keep the time between
               channel scan and actual transmit as low as possible to avoid collisions. */

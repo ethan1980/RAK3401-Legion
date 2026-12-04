@@ -414,7 +414,7 @@ index 1ed9b0f..6a87431 100644
      // FIXME - move this to a non promsicious PhoneAPI module?
      // Note: we are careful not to send back packets that started with the phone back to the phone
 diff --git a/src/modules/TraceRouteModule.cpp b/src/modules/TraceRouteModule.cpp
-index 4549f19..74925a3 100644
+index 702dd54..4dd8171 100644
 --- a/src/modules/TraceRouteModule.cpp
 +++ b/src/modules/TraceRouteModule.cpp
 @@ -7,6 +7,9 @@
@@ -427,7 +427,7 @@ index 4549f19..74925a3 100644
  #include <vector>
  
  #if HAS_TRAFFIC_MANAGEMENT
-@@ -153,6 +156,10 @@ void TraceRouteModule::alterReceivedProtobuf(meshtastic_MeshPacket &p, meshtasti
+@@ -153,6 +156,10 @@ void TraceRouteModule::updateRoute(meshtastic_MeshPacket &p, meshtastic_RouteDis
      p.decoded.payload.size =
          pb_encode_to_bytes(p.decoded.payload.bytes, sizeof(p.decoded.payload.bytes), &meshtastic_RouteDiscovery_msg, r);
  

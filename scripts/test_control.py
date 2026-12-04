@@ -23,6 +23,9 @@ def run_control_tests(firmware, compiler, *, leak_check=True):
         "modules/LegionApcPolicy.h",
         "modules/LegionApcController.h",
         "modules/LegionControlPolicy.h",
+        "modules/LegionObservationPolicy.h",
+        "modules/LegionProfiler.h",
+        "platform/nrf52/LegionSystem.h",
         "modules/LegionNodeSelector.h",
         "modules/LegionAutoArm.h",
         "modules/LegionAutoArm.cpp",
@@ -53,7 +56,7 @@ def run_control_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",
@@ -96,7 +99,7 @@ def run_dcdc_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",

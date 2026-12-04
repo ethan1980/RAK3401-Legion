@@ -35,6 +35,10 @@ bool allocationFails = false, supplyReady = true, flashSafe = true, recoveryBloc
 unsigned bootReports = 0;
 LegionBootSnapshot bootSnapshot;
 LegionBootSnapshot legionBootSnapshot() { return bootSnapshot; }
+bool legionSystemFormat(char *out, size_t size, uint32_t node)
+{
+    return std::snprintf(out, size, "!%08lx SYS test", (unsigned long)node) > 0;
+}
 PowerStatus batteryStatus;
 PowerStatus *powerStatus = &batteryStatus;
 uint16_t batteryMv = 4010;
@@ -2012,12 +2016,155 @@ void test_scramble_is_immediate_targeted_and_does_not_extend()
     assert(!legionHibernationNoticeWaiting() && !legionHibernationAllowsTx(101, true));
 }
 
+void test_073_parser_observation_and_watch_snapshots()
+{
+    reset();
+    std::strcpy(owner.short_name, "AZTH");
+    const auto parse = [](const std::string &text) {
+        return legion::parseControl(reinterpret_cast<const uint8_t *>(text.data()), text.size(), ownNode, "AZTH");
+    };
+    for (const auto &s : {"/sys azth", "/hopstats AZTH", "/relays !abcdef01 8", "/zerohop AZTH recent",
+                          "/zerohop AZTH 2 snr", "/zerohop AZTH 2 recent", "/watch add AZTH BIRD",
+                          "/watch stats AZTH !12345678 4", "/watch list AZTH"})
+        assert(parse(s).valid);
+    for (const auto &s : {"/sys AZTH x", "/relays AZTH 9", "/zerohop AZTH 0 recent", "/zerohop AZTH recent 2",
+                          "/watch add AZTH !abcdef01", "/watch list AZTH BIRD", "/watch stats AZTH BIRD 5",
+                          "/watch add AZTH BIRD 1", "/watch reset AZTH", "/watch stats AZTH BIRD 65536"})
+        assert(parse(s).command != legion::ControlCommand::None && !parse(s).valid);
+    assert(parse("/watch list PSVR").command == legion::ControlCommand::None);
+    TestModule module;
+    std::strcpy(database.getOrCreateMeshNode(0x12345678)->short_name, "BIRD");
+    next();
+    deliver(module, "/watch add azth bird");
+    assert(last().find("added (RAM only)") != std::string::npos);
+    auto rf = packet("0123456789", 100, 0x12345678);
+    rf.transport_mechanism = 1;
+    rf.has_rx_rssi = true;
+    rf.rx_rssi = -80;
+    rf.rx_snr = 0;
+    rf.decoded.portnum = meshtastic_PortNum_TELEMETRY_APP;
+    module.observeMeshRx(rf, 0);
+    module.observeLink(rf, 0);
+    module.observeMeshRx(rf, 0); // Same packet ID is another physical frame.
+    rf.from = ownNode;
+    module.observeMeshRx(rf, 2); // RF copies of our origin also count.
+    rf.from = 0x12345678;
+    rf.via_mqtt = true;
+    rf.relay_node = 0x55;
+    module.observeMeshRx(rf, 2); // Gateway-marked frames received over RF count.
+    module.observeLink(rf, 2);
+    rf.transport_mechanism = 0;
+    module.observeMeshRx(rf, 0); // Local API injection is excluded.
+    rf.transport_mechanism = 1;
+    database.transientRadio = true;
+    module.observeMeshRx(rf, 0);
+    module.observeLink(rf, 0);
+    database.transientRadio = false;
+    next();
+    deliver(module, "/hopstats AZTH", 2);
+    assert(last().find("RX:4") != std::string::npos && last().find("0:2 1:0 2:2") != std::string::npos);
+    next();
+    deliver(module, "/watch stats AZTH BIRD", 3);
+    assert(last().find("RF:3 bytes:30") != std::string::npos && last().find("sigN:1 dec:2") != std::string::npos);
+    module.observeMeshRx(rf, 2);
+    module.observeLink(rf, 2);
+    next();
+    deliver(module, "/watch stats AZTH BIRD 2", 4);
+    assert(last().find("Direct n:1") != std::string::npos && last().find("R:-80.0") != std::string::npos);
+    const auto signal = last();
+    next();
+    deliver(module, "/watch stats AZTH BIRD 2", 5);
+    assert(last() == signal);
+    next();
+    deliver(module, "/watch stats AZTH BIRD 3", 6, 0x87654321);
+    assert(last().find("busy") != std::string::npos);
+    next();
+    deliver(module, "/watch reset AZTH BIRD", 7);
+    assert(last().find("reset") != std::string::npos);
+    next();
+    deliver(module, "/watch stats AZTH BIRD 2", 8);
+    assert(last().find("Snapshot expired") != std::string::npos);
+    next();
+    deliver(module, "/watch stats AZTH BIRD", 9);
+    assert(last().find("RF:0 bytes:0") != std::string::npos);
+    next();
+    deliver(module, "/sys azth", 10);
+    assert(last().find("SYS test") != std::string::npos && database.saveCalls == 0);
+    ++radioGeneration;
+    next();
+    deliver(module, "/hopstats AZTH", 11);
+    assert(last().find("RX:0") != std::string::npos);
+    next();
+    deliver(module, "/watch list AZTH", 12);
+    assert(last().find("!12345678 BIRD") != std::string::npos);
+    TestModule restarted;
+    next();
+    deliver(restarted, "/watch list AZTH", 13);
+    assert(last().find("!12345678") == std::string::npos);
+}
+
+void test_073_relays_collisions_unknowns_and_context()
+{
+    reset();
+    TestModule module;
+    std::strcpy(database.getOrCreateMeshNode(0x11111155)->short_name, "ONE");
+    std::strcpy(database.getOrCreateMeshNode(0x22222255)->short_name, "TWO");
+    std::strcpy(database.getOrCreateMeshNode(0x33333300)->short_name, "ZERO");
+    std::strcpy(database.getOrCreateMeshNode(0x444444ff)->short_name, "FF");
+    auto rf = packet("x");
+    rf.transport_mechanism = 1;
+    rf.has_rx_rssi = true;
+    for (uint8_t byte : {0x55, 0x55, 0xff, 0x22, 0x33, 0x44, 0x00}) {
+        rf.relay_node = byte;
+        module.observeMeshRx(rf, 2);
+    }
+    module.observeMeshRx(rf, -1);
+    module.observeMeshRx(rf, 0);
+    next();
+    deliver(module, "/relays !abcdef01");
+    assert(last().find("D:1 H?:1 R?:1") != std::string::npos && last().find("0x55 ambiguous 2") != std::string::npos);
+    next();
+    deliver(module, "/relays !abcdef01 2", 2, 0x87654321);
+    assert(last().find("busy") != std::string::npos);
+    next();
+    deliver(module, "/relays !abcdef01 2", 3);
+    assert(last().find("RL#") != std::string::npos);
+    ++database.radioSlot; // A permanent slot change also resets observations.
+    next();
+    deliver(module, "/relays !abcdef01 2", 4);
+    assert(last().find("Snapshot expired") != std::string::npos);
+    next();
+    deliver(module, "/relays !abcdef01", 5);
+    assert(last().find("RX:0") != std::string::npos);
+    assert(database.saveCalls == 0);
+}
+
+void test_073_zerohop_last_direct_sample_and_recent_order()
+{
+    reset();
+    TestModule module;
+    Time::now = 1000;
+    addDirect(module, 0x11111111, 5);
+    Time::now = 5000;
+    addDirect(module, 0x22222222, -2);
+    database.getMeshNode(0x11111111)->snr = 100; // A later DB value must not replace the witnessed signal.
+    deliver(module, "/zerohop !abcdef01 recent");
+    assert(last().find("RECENT") != std::string::npos && last().find("age:10s") != std::string::npos);
+    assert(last().find("!22222222") < last().find("!11111111") && last().find("+5.00dB") != std::string::npos);
+    next();
+    deliver(module, "/zerohop !abcdef01 snr", 2);
+    assert(last().find("!11111111") < last().find("!22222222"));
+}
+
 int main()
 {
 #define RUN(test)                                                                                                                \
     test();                                                                                                                      \
     std::cout << #test << " passed\n"
     RUN(test_parser_targets_and_utf8);
+    RUN(test_073_parser_observation_and_watch_snapshots);
+    RUN(test_073_relays_collisions_unknowns_and_context);
+    RUN(test_073_zerohop_last_direct_sample_and_recent_order);
     RUN(test_message_queue_channel_and_duplicates);
     RUN(test_drakarys_command_and_rf_isolation);
     RUN(test_072_aliases_queries_and_peer_revalidation);

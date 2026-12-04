@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.3 - 2026-12-04
+
+- Port the patch series to the approved Meshtastic v2.8.3.65961e2 Alpha release and C++20, preserving the upstream SX126x refactor, queue replacement/eviction behavior and CC310/ISR protections.
+- Add last-direct sample age and recent/SNR ordering to `/zerohop`; keep bounded coherent pagination and RF provenance checks.
+- Add physical-frame `/hopstats` and collision-aware relay-byte `/relays` with explicit unknown and other buckets.
+- Add four RAM-only WATCH targets, passive measurements and four captured statistics pages; separate physical RF, direct signal and decoded-port sample scopes.
+- Add read-only `/sys` for cached reset reason, uptime, heap and the current task's stack margin in bytes.
+- Reuse serialized CC310 sessions within a 100 ms idle window; close expired/failed sessions and wake/cap main-loop idle scheduling.
+- Bound serial API reader work without discarding partial frames. Compile DEBUG traces out of production while retaining INFO and faults; optional developer profiling remains off.
+- Expand parser, RF context, snapshot, saturation, SDK lifecycle and release-contract tests. Update command syntax, README and both illustrated manuals (edition 1.8).
+- Mark this image and its new features pending HW; preserve historical test observations and previous release downloads.
+
 ## 0.7.2 - 2026-11-23
 
 - Clarify command syntax with full node ID or short-name placeholders; separate examples and update both manuals to edition 1.7.

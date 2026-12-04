@@ -1,18 +1,18 @@
 diff --git a/src/mesh/NextHopRouter.cpp b/src/mesh/NextHopRouter.cpp
-index 2c5ee8d..1201685 100644
+index 9f5c691..032b0fc 100644
 --- a/src/mesh/NextHopRouter.cpp
 +++ b/src/mesh/NextHopRouter.cpp
-@@ -11,6 +11,9 @@
- #include "modules/TrafficManagementModule.h"
+@@ -12,6 +12,9 @@
  #endif
  #include "NodeDB.h"
+ #include "modules/RepeatScalingModule.h"
 +#if RAK3401_LEGION_APC
 +#include "modules/LegionControlModule.h"
 +#endif
  
  #if USERPREFS_EVENT_MODE
  static void capEventRelayHops(meshtastic_MeshPacket *packet)
-@@ -271,6 +274,10 @@ bool NextHopRouter::perhapsRebroadcast(const meshtastic_MeshPacket *p)
+@@ -275,6 +278,10 @@ bool NextHopRouter::perhapsRebroadcast(const meshtastic_MeshPacket *p)
                  // on-wire field to fix. M1/M2 instead shrink the blast radius by reducing how often an
                  // ambiguous next_hop byte is ever learned (sniffReceived) or originated (getNextHop).
                  if (p->next_hop == NO_NEXT_HOP_PREFERENCE || p->next_hop == nodeDB->getLastByteOfNodeNum(getNodeNum())) {
@@ -24,10 +24,10 @@ index 2c5ee8d..1201685 100644
                      if (!tosend)
                          return true;
 diff --git a/src/mesh/RadioInterface.cpp b/src/mesh/RadioInterface.cpp
-index 1afa73f..a0db094 100644
+index 1272d4d..d0e65f5 100644
 --- a/src/mesh/RadioInterface.cpp
 +++ b/src/mesh/RadioInterface.cpp
-@@ -1024,6 +1024,19 @@ float RadioInterface::getFreq()
+@@ -1185,6 +1185,19 @@ float RadioInterface::getFreq()
      return savedFreq;
  }
  
@@ -48,10 +48,10 @@ index 1afa73f..a0db094 100644
   * Save our channel for later reuse.
   */
 diff --git a/src/mesh/RadioInterface.h b/src/mesh/RadioInterface.h
-index 124b750..dbaa91d 100644
+index b83c4fa..9e8d06a 100644
 --- a/src/mesh/RadioInterface.h
 +++ b/src/mesh/RadioInterface.h
-@@ -264,6 +264,9 @@ class RadioInterface
+@@ -277,6 +277,9 @@ class RadioInterface
       * Get the frequency we saved.
       */
      [[nodiscard]] virtual float getFreq();
@@ -62,7 +62,7 @@ index 124b750..dbaa91d 100644
      /// Some boards (1st gen Pinetab Lora module) have broken IRQ wires, so we need to poll via i2c registers
      virtual bool isIRQPending() { return false; }
 diff --git a/src/mesh/RadioLibInterface.cpp b/src/mesh/RadioLibInterface.cpp
-index 78b24fa..d2be7df 100644
+index 9679b94..072f96f 100644
 --- a/src/mesh/RadioLibInterface.cpp
 +++ b/src/mesh/RadioLibInterface.cpp
 @@ -16,6 +16,10 @@
@@ -86,7 +86,7 @@ index 78b24fa..d2be7df 100644
      // Before the notify: the handler that would otherwise re-arm RX can wait behind a main-loop hold.
      instance->rearmReceiveFromIsr();
      isrLevel0Common(ISR_TX);
-@@ -829,6 +836,9 @@ bool RadioLibInterface::removePendingTXPacket(NodeNum from, PacketId id, uint32_
+@@ -846,6 +853,9 @@ bool RadioLibInterface::removePendingTXPacket(NodeNum from, PacketId id, uint32_
  
  meshtastic_MeshPacket *RadioLibInterface::handleTransmitInterrupt()
  {
@@ -96,7 +96,7 @@ index 78b24fa..d2be7df 100644
      // Null if we forced the device into standby, which already completed the send.
      meshtastic_MeshPacket *sent = detachSentPacket();
      powerMon->clearState(meshtastic_PowerMon_State_Lora_TXOn); // But our transmitter is definitely off now
-@@ -837,6 +847,9 @@ meshtastic_MeshPacket *RadioLibInterface::handleTransmitInterrupt()
+@@ -854,6 +864,9 @@ meshtastic_MeshPacket *RadioLibInterface::handleTransmitInterrupt()
  
  void RadioLibInterface::completeSending()
  {
@@ -106,7 +106,7 @@ index 78b24fa..d2be7df 100644
      finishSentPacket(detachSentPacket());
  }
  
-@@ -1569,8 +1582,14 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
+@@ -1586,8 +1599,14 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
  
          size_t numbytes = beginSending(txp);
  
@@ -121,7 +121,7 @@ index 78b24fa..d2be7df 100644
              LOG_ERROR("startTransmit failed, error=%d", res);
              RECORD_CRITICALERROR(meshtastic_CriticalErrorCode_RADIO_SPI_BUG);
  
-@@ -1584,6 +1603,9 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
+@@ -1601,6 +1620,9 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
              enableInterrupt(isrTxLevel0);
              // unset-sentinel-ok: busyTx/sendingPacket is the armed flag, so 0 is a legal stamp
              lastTxStart = Time::getMillis();

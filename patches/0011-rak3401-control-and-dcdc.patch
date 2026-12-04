@@ -111,7 +111,7 @@ index 0000000..eb3c473
 +
 +enum class LegionIgnoreResult { Unchanged, Saved, Pending, Capacity, Unavailable, Invalid };
 diff --git a/src/mesh/NodeDB.cpp b/src/mesh/NodeDB.cpp
-index b429907..6132231 100644
+index ea81428..bc481c5 100644
 --- a/src/mesh/NodeDB.cpp
 +++ b/src/mesh/NodeDB.cpp
 @@ -56,6 +56,9 @@
@@ -124,7 +124,7 @@ index b429907..6132231 100644
  #include <vector>
  
  #ifdef MESHTASTIC_ENCRYPTED_STORAGE
-@@ -4068,6 +4071,12 @@ static bool isStorageLocked()
+@@ -4101,6 +4104,12 @@ static bool isStorageLocked()
  
  void NodeDB::saveNodeDatabaseIfDirty()
  {
@@ -137,7 +137,7 @@ index b429907..6132231 100644
      // Single attempt; shares updateUser()'s once-a-minute budget, so the write rate is unchanged.
      if (!nodeDatabaseDirty || isStorageLocked() || Throttle::isWithinTimespanMs(lastNodeDbSave, ONE_MINUTE_MS))
          return;
-@@ -4077,6 +4086,9 @@ void NodeDB::saveNodeDatabaseIfDirty()
+@@ -4110,6 +4119,9 @@ void NodeDB::saveNodeDatabaseIfDirty()
  
  int NodeDB::onReboot(void *)
  {
@@ -147,7 +147,7 @@ index b429907..6132231 100644
      // A graceful reboot has no other save point.
      if (nodeDatabaseDirty && !isStorageLocked())
          saveNodeDatabaseToDisk();
-@@ -4276,6 +4288,9 @@ void NodeDB::updateFrom(const meshtastic_MeshPacket &mp)
+@@ -4306,6 +4318,9 @@ void NodeDB::updateFrom(const meshtastic_MeshPacket &mp)
              info->has_hops_away = true;
              info->hops_away = hopsAway;
          }
@@ -158,7 +158,7 @@ index b429907..6132231 100644
      }
  }
 diff --git a/src/mesh/NodeDB.h b/src/mesh/NodeDB.h
-index 2447d9e..31c496d 100644
+index 4e79231..45b59e5 100644
 --- a/src/mesh/NodeDB.h
 +++ b/src/mesh/NodeDB.h
 @@ -15,6 +15,9 @@
@@ -171,7 +171,7 @@ index 2447d9e..31c496d 100644
  #include "mesh-pb-constants.h"
  #include "mesh/generated/meshtastic/mesh.pb.h" // For CriticalErrorCode
  
-@@ -352,6 +355,10 @@ class NodeDB
+@@ -355,6 +358,10 @@ class NodeDB
  
      /// Write node changes that were deferred, at most once a minute. Called from the main loop.
      void saveNodeDatabaseIfDirty();
@@ -182,10 +182,10 @@ index 2447d9e..31c496d 100644
  
      /** Reinit radio config if needed, because either:
       * a) sometimes a buggy android app might send us bogus settings or
-@@ -738,6 +745,12 @@ class NodeDB
-     uint32_t lastSort = 0;           // When last sorted the nodeDB
+@@ -748,6 +755,12 @@ class NodeDB
  
      bool nodeDatabaseDirty = false; // nodes.proto is behind the in-memory db
+     void stampRfHear(meshtastic_NodeInfoLite *info, const meshtastic_MeshPacket &mp);
 +#if RAK3401_LEGION_CONTROL
 +    int legionIgnorePendingSegments = 0;
 +    uint32_t legionIgnoreLastSave = 0;
@@ -1015,7 +1015,7 @@ index 54d73e8..10b4a39 100644
  }
  
 diff --git a/src/modules/Modules.cpp b/src/modules/Modules.cpp
-index 78ccf39..6161417 100644
+index 20a7890..0a7fae6 100644
 --- a/src/modules/Modules.cpp
 +++ b/src/modules/Modules.cpp
 @@ -2,6 +2,9 @@
@@ -1028,7 +1028,7 @@ index 78ccf39..6161417 100644
  #if !MESHTASTIC_EXCLUDE_INPUTBROKER
  #include "buzz/BuzzerFeedbackThread.h"
  #include "modules/SystemCommandsModule.h"
-@@ -162,6 +165,9 @@ void setupModules()
+@@ -165,6 +168,9 @@ void setupModules()
  #if RAK3401_LEGION_TELEMETRY
      new LegionTelemetryModule();
  #endif
@@ -1087,10 +1087,10 @@ index 0000000..ff4d668
 +extern "C" void legionEnableDcdcReg1();
 +#endif
 diff --git a/src/platform/nrf52/NRF52Bluetooth.cpp b/src/platform/nrf52/NRF52Bluetooth.cpp
-index 9d07545..78e0ebd 100644
+index abb9119..9dddf32 100644
 --- a/src/platform/nrf52/NRF52Bluetooth.cpp
 +++ b/src/platform/nrf52/NRF52Bluetooth.cpp
-@@ -16,6 +16,9 @@
+@@ -15,6 +15,9 @@
  #if defined(RAK3401_LEGION_DFU) && RAK3401_LEGION_DFU
  #include "LegionDfu.h"
  #endif
@@ -1100,7 +1100,7 @@ index 9d07545..78e0ebd 100644
  static BLEService meshBleService = BLEService(BLEUuid(MESH_SERVICE_UUID_16));
  static BLECharacteristic fromNum = BLECharacteristic(BLEUuid(FROMNUM_UUID_16));
  static BLECharacteristic fromRadio = BLECharacteristic(BLEUuid(FROMRADIO_UUID_16));
-@@ -411,6 +414,9 @@ void NRF52Bluetooth::setup()
+@@ -409,6 +412,9 @@ void NRF52Bluetooth::setup()
          return;
      }
      bleStarted = true;

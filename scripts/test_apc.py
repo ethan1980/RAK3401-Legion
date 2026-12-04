@@ -16,7 +16,7 @@ def run_apc_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",

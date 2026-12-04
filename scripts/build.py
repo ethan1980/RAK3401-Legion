@@ -54,15 +54,36 @@ def package(firmware, target, output):
         raise RuntimeError("Compiled firmware does not contain its advertised version")
     if target == "legion":
         for command in (
-            b"/components", b"/createch", b"/deletech", b"/guard", b"/spamlist",
-            b"/unignorename", b"/scramble", b"/arm", b"/disarm",
-            b"/daily", b"/position", b"/listchannels", b"/dracarys",
+            b"/components",
+            b"/createch",
+            b"/deletech",
+            b"/guard",
+            b"/spamlist",
+            b"/unignorename",
+            b"/scramble",
+            b"/arm",
+            b"/disarm",
+            b"/daily",
+            b"/position",
+            b"/listchannels",
+            b"/dracarys",
+            b"/hopstats",
+            b"/relays",
+            b"/watch",
+            b"/sys",
         ):
             if command + b"\0" not in firmware_bytes:
                 raise RuntimeError(
                     f"Compiled firmware is missing command {command.decode()}"
                 )
-        for marker in (b"MeshHealth ", b"24h:NA", b"cpu-thermal", b"Hibernation ended.", b"Low supply voltage.", b"Fixed position is invalid."):
+        for marker in (
+            b"MeshHealth ",
+            b"24h:NA",
+            b"cpu-thermal",
+            b"Hibernation ended.",
+            b"Low supply voltage.",
+            b"Fixed position is invalid.",
+        ):
             if marker not in firmware_bytes:
                 raise RuntimeError(f"Compiled firmware is missing {marker.decode()}")
     print(f"Verified firmware identification: {advertised_version}")
@@ -139,7 +160,12 @@ def package(firmware, target, output):
         "flash_write_deduplication": target == "legion",
         "flash_readback_crc32": target == "legion",
         "flash_failed_save_cleanup": target == "legion",
-        "flash_failed_save_cleanup_hardware_tested": bool(target == "legion" and config.get("hardware_observation", {}).get("flash_failed_save_cleanup_tested")),
+        "flash_failed_save_cleanup_hardware_tested": bool(
+            target == "legion"
+            and config.get("hardware_observation", {}).get(
+                "flash_failed_save_cleanup_tested"
+            )
+        ),
         "private_telemetry": target == "legion",
         "remote_control": target == "legion",
         "control_commands": (
@@ -166,6 +192,10 @@ def package(firmware, target, output):
                 "position",
                 "listchannels",
                 "dracarys",
+                "hopstats",
+                "relays",
+                "watch",
+                "sys",
             ]
             if target == "legion"
             else []
@@ -191,14 +221,20 @@ def package(firmware, target, output):
         "trace_wait_seconds": 90 if target == "legion" else None,
         "trace_start_cooldown_seconds": 60 if target == "legion" else None,
         "trace_reply_gap_seconds": 6 if target == "legion" else None,
-        "trace_hardware_tested": bool(target == "legion" and config.get("hardware_observation", {}).get("commands_tested")),
+        "trace_hardware_tested": bool(
+            target == "legion"
+            and config.get("hardware_observation", {}).get("commands_tested")
+        ),
         "cc310_packet_sha256": target == "legion",
         "cc310_ack_hmac_sha256": target == "legion",
         "cc310_software_fallback": target == "legion",
         "cc310_hardware_measured": False,
         "boot_diagnostics": target == "legion",
         "boot_diagnostics_flash_writes": False,
-        "boot_diagnostics_hardware_tested": bool(target == "legion" and config.get("hardware_observation", {}).get("commands_tested")),
+        "boot_diagnostics_hardware_tested": bool(
+            target == "legion"
+            and config.get("hardware_observation", {}).get("commands_tested")
+        ),
         "apc_candidate_stage": "S2" if target == "legion" else None,
         "apc_battery_conservation": target == "legion",
         "apc_modes": ["off", "observe", "shadow", "on"] if target == "legion" else [],
@@ -213,19 +249,30 @@ def package(firmware, target, output):
         "antispam_boot_mode": "saved-arm-or-observe" if target == "legion" else None,
         "antispam_quarantine_seconds": 600 if target == "legion" else None,
         "antispam_persistent_settings": target == "legion",
-        "antispam_hardware_tested": bool(target == "legion" and config.get("hardware_observation", {}).get("antispam_tested")),
+        "antispam_hardware_tested": bool(
+            target == "legion"
+            and config.get("hardware_observation", {}).get("antispam_tested")
+        ),
         "daily_status_antispam": target == "legion",
         "name_ignore": target == "legion",
         "scramble": target == "legion",
         "scramble_duration_seconds": 3600 if target == "legion" else None,
         "daily_battery_balance": target == "legion",
         "daily_mesh_health": target == "legion",
-        "daily_mesh_health_hardware_tested": bool(target == "legion" and config.get("hardware_observation", {}).get("daily_mesh_health_tested")),
+        "daily_mesh_health_hardware_tested": bool(
+            target == "legion"
+            and config.get("hardware_observation", {}).get("daily_mesh_health_tested")
+        ),
         "daily_unique_estimates": target == "legion",
         "fixed_position_notice": target == "legion",
         "fixed_position_notice_first_seconds": 300 if target == "legion" else None,
         "fixed_position_notice_repeat_seconds": 43200 if target == "legion" else None,
-        "fixed_position_notice_hardware_tested": bool(target == "legion" and config.get("hardware_observation", {}).get("fixed_position_notice_tested")),
+        "fixed_position_notice_hardware_tested": bool(
+            target == "legion"
+            and config.get("hardware_observation", {}).get(
+                "fixed_position_notice_tested"
+            )
+        ),
         "cpu_thermal_hibernation": target == "legion",
         "hibernation_notices": target == "legion",
         "apc_hardware_tested": bool(
@@ -239,14 +286,18 @@ def package(firmware, target, output):
         "recovery_automatic_snapshot": False,
         "backup_freshness_status": target == "legion",
         "backup_freshness_flash_writes": False,
-        "backup_freshness_hardware_tested": bool(target == "legion" and config.get("hardware_observation", {}).get("commands_tested")),
+        "backup_freshness_hardware_tested": bool(
+            target == "legion"
+            and config.get("hardware_observation", {}).get("commands_tested")
+        ),
         "update_validation": update_validation,
         "telemetry_channel": "LegionRF" if target == "legion" else None,
         "telemetry_cooldown_seconds": 60 if target == "legion" else None,
         "telemetry_automatic_reports": False,
         "hardware_tested": bool(
             target == "legion"
-            and config.get("hardware_observation", {}).get("observed_build") == advertised_version
+            and config.get("hardware_observation", {}).get("observed_build")
+            == advertised_version
             and config.get("hardware_observation", {}).get("commands_tested")
         ),
         "short_name_selectors": target == "legion",
@@ -256,6 +307,28 @@ def package(firmware, target, output):
         "persistent_arm": target == "legion",
         "persistence_report": target == "legion",
         "drakarys": target == "legion",
+        "cxx_standard": 20,
+        "zerohop_recency": target == "legion",
+        "rf_hopstats": target == "legion",
+        "rf_relays": target == "legion",
+        "rf_receive_scope": (
+            "physical-lora-frames-home-profile" if target == "legion" else None
+        ),
+        "rf_relay_identity": "last-relay-byte" if target == "legion" else None,
+        "rf_counters_saturating": target == "legion",
+        "watch": target == "legion",
+        "watch_capacity": 4 if target == "legion" else None,
+        "watch_report_pages": 4 if target == "legion" else None,
+        "watch_persistent": False,
+        "system_diagnostics": target == "legion",
+        "sys_flash_writes": False,
+        "cc310_warm_session_ms": 100 if target == "legion" else None,
+        "cc310_warm_session_serialized": target == "legion",
+        "api_reader_byte_budget": 1024 if target == "legion" else None,
+        "api_reader_time_budget_ms": 5 if target == "legion" else None,
+        "api_reader_frame_budget": 1 if target == "legion" else None,
+        "developer_profiling": False,
+        "debug_logging": target != "legion",
         "new_features_hardware_tested": False,
         "ota_hardware_tested": bool(
             target == "legion"

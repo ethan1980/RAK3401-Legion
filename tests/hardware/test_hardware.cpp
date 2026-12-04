@@ -11,6 +11,8 @@
 #include "platform/nrf52/LegionBoot.h"
 #include "platform/nrf52/LegionComponents.h"
 #include "platform/nrf52/LegionCrypto.h"
+#include "platform/nrf52/LegionSystem.h"
+#include "UptimeClock.h"
 #include "platform/nrf52/NRF52CryptoSession.h"
 #include <algorithm>
 #include <array>
@@ -38,28 +40,37 @@ enum class Failure { None, Begin, Init, Update, Finish };
 Failure failure = Failure::None;
 unsigned updates = 0;
 std::atomic<unsigned> active{0}, initializations{0};
-std::thread::id sdkOwner;
+std::atomic<unsigned> sdkCalls{0};
+struct SdkCall {
+    SdkCall() { assert(sdkCalls.fetch_add(1) == 0); }
+    ~SdkCall() { assert(sdkCalls.fetch_sub(1) == 1); }
+};
 struct Context {
     std::vector<uint8_t> data, key;
     bool partial = false;
+    std::thread::id owner = std::this_thread::get_id();
 };
 std::unordered_map<void *, Context> contexts;
 
 bool Adafruit_nRFCrypto::begin()
 {
+    SdkCall call;
     assert(active.fetch_add(1) == 0);
-    sdkOwner = std::this_thread::get_id();
     ++initializations;
     return failure != Failure::Begin;
 }
 void Adafruit_nRFCrypto::end()
 {
-    assert(sdkOwner == std::this_thread::get_id());
+    SdkCall call;
+    assert(contexts.empty());
     assert(active.fetch_sub(1) == 1);
 }
 bool FakeRandom::generate(uint8_t *output, size_t size)
 {
-    assert(active == 1 && sdkOwner == std::this_thread::get_id());
+    SdkCall call;
+    assert(active == 1);
+    for (const auto &entry : contexts)
+        assert(entry.second.owner == std::this_thread::get_id());
     return RAND_bytes(output, size) == 1;
 }
 void referenceHash(const uint8_t *input, size_t size, uint8_t *output)
@@ -74,7 +85,10 @@ void referenceMac(const uint8_t *key, const std::vector<uint8_t> &data, uint8_t 
 }
 CRYSError_t initialize(void *context, const uint8_t *key = nullptr, size_t keySize = 0)
 {
-    assert(active == 1 && sdkOwner == std::this_thread::get_id());
+    SdkCall call;
+    assert(active == 1);
+    for (const auto &entry : contexts)
+        assert(entry.second.owner == std::this_thread::get_id());
     if (failure == Failure::Init)
         return 1;
     Context state;
@@ -85,7 +99,8 @@ CRYSError_t initialize(void *context, const uint8_t *key = nullptr, size_t keySi
 }
 CRYSError_t update(void *context, uint8_t *data, size_t size)
 {
-    assert(active == 1 && sdkOwner == std::this_thread::get_id());
+    SdkCall call;
+    assert(active == 1 && contexts.at(context).owner == std::this_thread::get_id());
     assert(data && size && (reinterpret_cast<uintptr_t>(data) % 4 == 0));
     auto &state = contexts.at(context);
     assert(!state.partial); // The real SDK rejects an update after a partial block.
@@ -99,7 +114,8 @@ CRYSError_t update(void *context, uint8_t *data, size_t size)
 }
 CRYSError_t finish(void *context, CRYS_HASH_Result_t output)
 {
-    assert(active == 1 && sdkOwner == std::this_thread::get_id());
+    SdkCall call;
+    assert(active == 1 && contexts.at(context).owner == std::this_thread::get_id());
     assert(reinterpret_cast<uintptr_t>(output) % 4 == 0);
     if (failure == Failure::Finish)
         return 3;
@@ -126,6 +142,7 @@ CRYSError_t CRYS_HASH_Finish(CRYS_HASHUserContext_t *context, CRYS_HASH_Result_t
 }
 CRYSError_t CRYS_HASH_Free(CRYS_HASHUserContext_t *context)
 {
+    SdkCall call;
     contexts.erase(context);
     return 0;
 }
@@ -144,6 +161,7 @@ CRYSError_t CRYS_HMAC_Finish(CRYS_HMACUserContext_t *context, CRYS_HASH_Result_t
 }
 CRYSError_t CRYS_HMAC_Free(CRYS_HMACUserContext_t *context)
 {
+    SdkCall call;
     contexts.erase(context);
     return 0;
 }
@@ -175,6 +193,8 @@ void testCrypto()
     // override must compute the exact software fallback and permit a later retry.
     std::vector<uint8_t> input(200, 0x37), header(15, 0x81);
     for (const auto injected : {Failure::Begin, Failure::Init, Failure::Update, Failure::Finish}) {
+        Time::now += 100;
+        legionCc310IdlePoll();
         failure = injected;
         updates = 0;
         actual.fill(0x77);
@@ -194,6 +214,8 @@ void testCrypto()
         auto message = header;
         message.insert(message.end(), input.begin(), input.end());
         referenceMac(key.data(), message, expected.data());
+        Time::now += 100;
+        legionCc310IdlePoll();
         assert(actual == expected && active == 0 && contexts.empty());
         failure = Failure::None;
         assert(legionCc310Sha256(input.data(), input.size(), actual.data()));
@@ -221,9 +243,34 @@ void testCrypto()
         });
     for (auto &worker : workers)
         worker.join();
+    Time::now += 100;
+    legionCc310IdlePoll();
     assert(active == 0 && contexts.empty());
     const auto stats = legionCryptoStats();
     assert(stats.sha > 480 && stats.hmac > 480 && stats.fallback == 18);
+    assert(stats.reuses > 480 && stats.starts < stats.sha + stats.hmac && stats.starts == stats.closes);
+    const auto starts = stats.starts;
+    Time::now = UINT32_MAX - 50;
+    assert(legionCc310Begin());
+    assert(legionCc310Begin());
+    legionCc310End();
+    assert(legionCc310IdlePoll() == 1 && active == 1); // The caller still owns a nested session.
+    legionCc310End();
+    Time::now += 99;
+    assert(legionCc310IdlePoll() == 1 && active == 1);
+    assert(legionCc310Begin()); // Warm reuse across the clock wrap.
+    legionCc310End();
+    Time::now += 100;
+    assert(legionCc310IdlePoll() == UINT32_MAX && active == 0);
+    assert(legionCryptoStats().starts == starts + 1);
+    assert(legionCc310Begin());
+    legionCc310End();
+    Time::now += 100;
+    assert(legionCc310Begin()); // An expired engine is closed even before the main-loop poll.
+    assert(legionCryptoStats().starts == starts + 3);
+    legionCc310End();
+    Time::now += 100;
+    legionCc310IdlePoll();
     std::cout << "Crypto dispatch, vectors, SDK errors, DMA framing and concurrency passed\n";
 }
 
@@ -256,6 +303,12 @@ void testBoot(const std::string &scenario)
     failPowerApi = scenario == "api_failure";
     legionBootCapture();
     const auto boot = legionBootSnapshot();
+    char system[200];
+    assert(legionSystemFormat(system, sizeof(system), 0xabcdef01));
+    assert(std::strlen(system) <= 199 && std::strstr(system, "min:4294967295 B"));
+    assert(std::strstr(system, "stack min:512 B task:test-loop-ta"));
+    char tiny[12];
+    assert(!legionSystemFormat(tiny, sizeof(tiny), 0xabcdef01));
     const bool known = scenario == "software" || scenario == "wake" || scenario == "api_failure";
     const auto expected = thermal   ? LegionShutdown::CpuThermal
                           : scramble ? LegionShutdown::Scramble

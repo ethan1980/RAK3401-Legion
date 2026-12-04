@@ -3,7 +3,7 @@
 [Overview](README.md) · [Commands](COMMANDS.md) · [Rescue backup](RECOVERY.md) · [Energy recovery](ENERGY-RECOVERY.md) · [APC](APC.md)
 
 CC310 hashing, bulk radio SPI, flash persistence and REG1 DC/DC are included in
-the **Legion 0.7.2** firmware profile for the **RAK3401 1W with RAK13302**.
+the **Legion 0.7.3** firmware profile for the **RAK3401 1W with RAK13302**.
 They work automatically in their normal firmware paths and need no separate
 activation command or app setting. A private LegionRF channel is only needed
 to request the component report described below.
@@ -31,6 +31,41 @@ used by XEdDSA signing on CC310 and avoids repeating expensive RNG setup.
 Legion preserves its accelerator-session locking and the upstream self-test
 and software fallback. `SHA`/`MAC` do not count signing operations. This new
 upstream path is pending HW verification; no battery gain has been measured.
+
+### Short CC310 session reuse
+
+Legion 0.7.3 retains a successfully initialized accelerator for a **100 ms idle
+window** so a burst can reuse it. All existing SHA, HMAC, AES, RNG and signing
+users share the same owner/nesting lock. Failed initialization is closed and
+can be retried. The main loop polls closure and caps its next sleep to the idle
+deadline; a new warm window wakes that loop. An active session is never closed
+by the idle poll. The upstream signing cache and self-test remain in place.
+
+SDK-boundary tests check vectors, failure fallback, nested/concurrent users,
+expiry and clock rollover. They do not measure physical latency or idle current.
+The chosen window and the new base still need hardware verification.
+
+## API fairness and production logging
+
+The Legion serial stream reader yields after one complete ToRadio frame,
+1024 consumed bytes or five milliseconds checked between reads. Partial frame
+state remains for the next dispatch; bytes are not dropped to enforce the
+budget. The time limit cannot preempt a single handler already running.
+The supplied-buffer API path keeps its existing behavior. This bounds continuous
+serial input work without adding a packet queue or changing RF scheduling.
+
+Production builds compile out DEBUG log calls, keeping INFO, warnings, errors
+and critical faults. This provides flash margin for the Alpha base and new
+commands while preserving the rescue reserve. It also avoids DEBUG formatting
+and output on busy paths. Developer profiling is disabled in release assets.
+
+A developer build can set `LEGION_DEVELOPER_PROFILE=1` to aggregate API reader,
+control, physical RF observation and SHA/HMAC helper timings. Once per minute
+it emits cumulative call count, mean and maximum microseconds through INFO
+logging, with saturation marked. These summaries have instrumentation overhead;
+normal builds contain no profiling state or output. They are not per-packet
+history or a new radio command. Full DEBUG logging can be restored in a custom
+build with `LEGION_DEBUG_LOGGING=1`, subject to the same image-size guards.
 
 ## Bulk radio SPI at 8 MHz
 
@@ -153,4 +188,6 @@ alongside the commands, DAILY score and previously verified components.
 Automated tests cover the save failure paths and voltage guards.
 The 0.7.2 SAVE report fields are tested on HW. The base migration and new signing
 path retain separate pending verification.
-Current consumption and battery-life gains have not been measured.
+The 0.7.3 RF reports, WATCH, SYS, Alpha adaptation, CC310 reuse and API changes
+are pending HW verification. Existing observations through 0.7.2 do not certify
+this new image. Current consumption and battery-life gains have not been measured.

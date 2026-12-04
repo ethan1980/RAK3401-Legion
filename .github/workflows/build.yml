@@ -2,7 +2,7 @@ name: Build RAK3401 Legion
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/legion-*']
   pull_request:
   workflow_dispatch:
 

@@ -20,12 +20,16 @@ def run_hardware_tests(firmware, compiler, *, leak_check=True):
     if not (sdk / "nrf_cc310/include/crys_hash.h").exists():
         raise RuntimeError("Install the pinned nRF52 PlatformIO packages first")
     sources = (
+        "freertosinc.h",
         "platform/nrf52/LegionCrypto.cpp",
         "platform/nrf52/LegionCrypto.h",
         "platform/nrf52/NRF52CryptoSession.h",
         "platform/nrf52/NRF52CryptoEngine.cpp",
         "platform/nrf52/LegionBoot.cpp",
         "platform/nrf52/LegionBoot.h",
+        "platform/nrf52/LegionSystem.cpp",
+        "platform/nrf52/LegionSystem.h",
+        "modules/LegionProfiler.h",
         "platform/nrf52/LegionComponents.cpp",
         "platform/nrf52/LegionComponents.h",
         "mesh/HardwareRNG.cpp",
@@ -39,7 +43,7 @@ def run_hardware_tests(firmware, compiler, *, leak_check=True):
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(Path(firmware) / "src" / name, destination)
         shutil.copytree(ROOT / "tests/hardware/stubs", work, dirs_exist_ok=True)
-        (work / "concurrency").mkdir()
+        (work / "concurrency").mkdir(exist_ok=True)
         shutil.copy2(
             ROOT / "tests/control/stubs/concurrency/Lock.h", work / "concurrency/Lock.h"
         )
@@ -47,7 +51,7 @@ def run_hardware_tests(firmware, compiler, *, leak_check=True):
         subprocess.run(
             [
                 compiler,
-                "-std=c++17",
+                "-std=c++20",
                 "-Wall",
                 "-Wextra",
                 "-Werror",

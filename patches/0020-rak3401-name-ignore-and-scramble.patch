@@ -1,5 +1,5 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index af2e985..787822e 100644
+index 8d8087f..8598fbc 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -54,6 +54,9 @@
@@ -12,7 +12,7 @@ index af2e985..787822e 100644
  #include "target_specific.h"
  #include <memory>
  #include <utility>
-@@ -1112,6 +1115,9 @@ void setup()
+@@ -1113,6 +1116,9 @@ void setup()
  #endif
  
      // Now that the mesh service is created, create any modules
@@ -284,7 +284,7 @@ index 0000000..27a9941
 +bool legionNameIgnoreDropsReceived(const _meshtastic_MeshPacket &packet);
 +bool legionNameIgnoreDropsOrigin(const _meshtastic_MeshPacket &packet);
 diff --git a/src/mesh/MeshService.cpp b/src/mesh/MeshService.cpp
-index 4cd0bdc..d3c0cba 100644
+index 8399b8e..a064eb9 100644
 --- a/src/mesh/MeshService.cpp
 +++ b/src/mesh/MeshService.cpp
 @@ -68,6 +68,10 @@ Allocator<meshtastic_QueueStatus> &queueStatusPool = staticQueueStatusPool;
@@ -312,12 +312,12 @@ index 4cd0bdc..d3c0cba 100644
      nodeDB->updateFrom(*p); // update our local DB for this packet (because phone might have sent position packets etc...)
  
 diff --git a/src/mesh/Router.cpp b/src/mesh/Router.cpp
-index 3227477..ccf129d 100644
+index 9788e26..f092aa2 100644
 --- a/src/mesh/Router.cpp
 +++ b/src/mesh/Router.cpp
-@@ -18,6 +18,9 @@
- #include "meshUtils.h"
- #include "modules/RoutingModule.h"
+@@ -21,6 +21,9 @@
+ #include "modules/TraceRouteModule.h"
+ #endif
  #if RAK3401_LEGION_CONTROL
 +#include "LegionNameIgnore.h"
 +#include "modules/LegionControlModule.h"
@@ -325,7 +325,7 @@ index 3227477..ccf129d 100644
  #include "modules/LegionSecretText.h"
  #endif
  #include <ErriezCRC32.h>
-@@ -485,6 +488,12 @@ ErrorCode Router::sendLocal(meshtastic_MeshPacket *p, RxSource src)
+@@ -561,6 +564,12 @@ ErrorCode Router::sendLocal(meshtastic_MeshPacket *p, RxSource src)
   */
  ErrorCode Router::send(meshtastic_MeshPacket *p)
  {
@@ -338,7 +338,7 @@ index 3227477..ccf129d 100644
      if (isToUs(p)) {
          LOG_ERROR("BUG! send() with packet for local node");
          packetPool.release(p);
-@@ -804,8 +813,21 @@ bool checkXeddsaReceivePolicy(meshtastic_MeshPacket *p)
+@@ -880,8 +889,21 @@ bool checkXeddsaReceivePolicy(meshtastic_MeshPacket *p)
  }
  #endif
  
@@ -360,7 +360,7 @@ index 3227477..ccf129d 100644
      // Only our own ack verification sets this. Cleared before the cache compare and both copies below,
      // so neither the auth cache nor the MQTT/UDP uplink snapshot can carry an inbound value onward.
      // It must stay ahead of routingAuthCacheMatches(): that compare is a memcmp over the whole packet,
-@@ -833,6 +855,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
+@@ -909,6 +931,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
              LOG_WARN("Already-decoded packet rejected by signature policy");
              return RoutingAuthVerdict::REJECT;
          }
@@ -371,7 +371,7 @@ index 3227477..ccf129d 100644
  #endif
          p->xeddsa_signed = authCandidate.xeddsa_signed;
          wire = *p;
-@@ -862,6 +888,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
+@@ -938,6 +964,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
      // Only an explicit unknown-channel result remains eligible for opaque relay.
      if (state == DecodeState::DECODE_OPAQUE)
          return RoutingAuthVerdict::OPAQUE_RELAY_ONLY;
@@ -382,7 +382,7 @@ index 3227477..ccf129d 100644
      storeRoutingAuthCache(wire, authCandidate);
      return RoutingAuthVerdict::ACCEPT;
  }
-@@ -1797,6 +1827,12 @@ void Router::perhapsHandleReceived(meshtastic_MeshPacket *p)
+@@ -1904,6 +1934,12 @@ void Router::perhapsHandleReceived(meshtastic_MeshPacket *p)
          return;
      }
      if (authVerdict == RoutingAuthVerdict::OPAQUE_RELAY_ONLY) {

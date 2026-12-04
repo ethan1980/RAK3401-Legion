@@ -634,12 +634,20 @@ class ReleaseValidationTests(unittest.TestCase):
     def traffic_manifest(self):
         self.stable_manifest()
         self.manifest.update(
-            legion_version="0.6.5", advertised_firmware_version="2.8.2.Legion0.6.5",
+            legion_version="0.6.5",
+            advertised_firmware_version="2.8.2.Legion0.6.5",
             commit="d5f16191ca28b01b5024f590f04a67f25d66f1b1",
-            apc_candidate_stage="S2", apc_adaptive_rf_power=True, apc_rf_minimum_dbm=21,
-            antispam=True, antispam_modes=["off", "observe", "on"], antispam_boot_mode="observe",
-            antispam_quarantine_seconds=600, antispam_persistent_settings=False,
-            antispam_hardware_tested=True, daily_status_antispam=True, scramble=False,
+            apc_candidate_stage="S2",
+            apc_adaptive_rf_power=True,
+            apc_rf_minimum_dbm=21,
+            antispam=True,
+            antispam_modes=["off", "observe", "on"],
+            antispam_boot_mode="observe",
+            antispam_quarantine_seconds=600,
+            antispam_persistent_settings=False,
+            antispam_hardware_tested=True,
+            daily_status_antispam=True,
+            scramble=False,
         )
         self.manifest["control_commands"] += ["guard", "spamlist"]
 
@@ -650,33 +658,59 @@ class ReleaseValidationTests(unittest.TestCase):
         self.assertEqual(result["tag"], "legion-v0.6.5-aaaaaaa")
         for term in ("/guard", "/spamlist", "S2", "0.7.0", "d5f1619"):
             self.assertIn(term, result["notes"])
-        for field,value in (
-            ("commit", "4c89b69" + "0"*33), ("apc_adaptive_rf_power",False), ("apc_candidate_stage","S1"),
-            ("apc_rf_minimum_dbm",18), ("antispam",False), ("antispam_boot_mode","on"),
-            ("antispam_persistent_settings",True), ("daily_status_antispam",False), ("scramble",True),
-            ("ota_hardware_tested",False), ("antispam_hardware_tested",False), ("hardware_tested",False),
-            ("apc_hardware_tested",False),
+        for field, value in (
+            ("commit", "4c89b69" + "0" * 33),
+            ("apc_adaptive_rf_power", False),
+            ("apc_candidate_stage", "S1"),
+            ("apc_rf_minimum_dbm", 18),
+            ("antispam", False),
+            ("antispam_boot_mode", "on"),
+            ("antispam_persistent_settings", True),
+            ("daily_status_antispam", False),
+            ("scramble", True),
+            ("ota_hardware_tested", False),
+            ("antispam_hardware_tested", False),
+            ("hardware_tested", False),
+            ("apc_hardware_tested", False),
         ):
             with self.subTest(field=field):
-                self.traffic_manifest();self.manifest[field]=value;self.write_manifest()
-                with self.assertRaises(ValueError): release.prepare_release(self.directory,self.commit)
+                self.traffic_manifest()
+                self.manifest[field] = value
+                self.write_manifest()
+                with self.assertRaises(ValueError):
+                    release.prepare_release(self.directory, self.commit)
 
     def test_v066_requires_name_ignores_and_one_hour_scramble(self):
         self.traffic_manifest()
         self.manifest.update(
-            legion_version="0.6.6", advertised_firmware_version="2.8.2.Legion0.6.6",
-            hardware_tested=False, ota_hardware_tested=False,
-            apc_hardware_tested=False, antispam_hardware_tested=False,
-            name_ignore=True, scramble=True, scramble_duration_seconds=3600,
+            legion_version="0.6.6",
+            advertised_firmware_version="2.8.2.Legion0.6.6",
+            hardware_tested=False,
+            ota_hardware_tested=False,
+            apc_hardware_tested=False,
+            antispam_hardware_tested=False,
+            name_ignore=True,
+            scramble=True,
+            scramble_duration_seconds=3600,
         )
         self.manifest["control_commands"] += ["unignorename", "scramble"]
         self.write_manifest()
         result = release.prepare_release(self.directory, self.commit)
         self.assertEqual(result["tag"], "legion-v0.6.6-aaaaaaa")
         self.assertFalse(result["prerelease"])
-        for term in ("/ignore name", "/unignorename", "/scramble", "60 minutes", "English manual"):
+        for term in (
+            "/ignore name",
+            "/unignorename",
+            "/scramble",
+            "60 minutes",
+            "English manual",
+        ):
             self.assertIn(term, result["notes"])
-        for field, value in (("name_ignore", False), ("scramble", False), ("scramble_duration_seconds", 60)):
+        for field, value in (
+            ("name_ignore", False),
+            ("scramble", False),
+            ("scramble_duration_seconds", 60),
+        ):
             with self.subTest(field=field):
                 original = self.manifest[field]
                 self.manifest[field] = value
@@ -702,14 +736,30 @@ class ReleaseValidationTests(unittest.TestCase):
             cpu_thermal_hibernation=True,
             hibernation_notices=True,
         )
-        self.manifest["control_commands"] += ["unignorename", "scramble", "arm", "disarm"]
+        self.manifest["control_commands"] += [
+            "unignorename",
+            "scramble",
+            "arm",
+            "disarm",
+        ]
         self.write_manifest()
         result = release.prepare_release(self.directory, self.commit)
         self.assertEqual(result["tag"], "legion-v0.7.0-aaaaaaa")
         self.assertFalse(result["prerelease"])
-        for term in ("MeshHealth", "/arm", "/disarm", "pending hardware testing", "English manual"):
+        for term in (
+            "MeshHealth",
+            "/arm",
+            "/disarm",
+            "pending hardware testing",
+            "English manual",
+        ):
             self.assertIn(term, result["notes"])
-        for field in ("daily_battery_balance", "daily_mesh_health", "cpu_thermal_hibernation", "hibernation_notices"):
+        for field in (
+            "daily_battery_balance",
+            "daily_mesh_health",
+            "cpu_thermal_hibernation",
+            "hibernation_notices",
+        ):
             with self.subTest(field=field):
                 self.manifest[field] = False
                 self.write_manifest()
@@ -741,7 +791,12 @@ class ReleaseValidationTests(unittest.TestCase):
             fixed_position_notice_first_seconds=300,
             fixed_position_notice_repeat_seconds=43200,
         )
-        self.manifest["control_commands"] += ["unignorename", "scramble", "arm", "disarm"]
+        self.manifest["control_commands"] += [
+            "unignorename",
+            "scramble",
+            "arm",
+            "disarm",
+        ]
 
     def test_v071_requires_pinned_base_and_the_planned_features(self):
         self.v071_manifest()
@@ -766,7 +821,7 @@ class ReleaseValidationTests(unittest.TestCase):
                 release.prepare_release(self.directory, self.commit)
             self.manifest[field] = original
 
-    def test_v072_requires_new_base_commands_and_saved_arm_contract(self):
+    def v072_manifest(self):
         self.v071_manifest()
         self.manifest.update(
             legion_version="0.7.2",
@@ -786,12 +841,26 @@ class ReleaseValidationTests(unittest.TestCase):
             hardware_tested=False,
             new_features_hardware_tested=False,
         )
-        self.manifest["control_commands"] += ["daily", "position", "listchannels", "dracarys"]
+        self.manifest["control_commands"] += [
+            "daily",
+            "position",
+            "listchannels",
+            "dracarys",
+        ]
+
+    def test_v072_requires_new_base_commands_and_saved_arm_contract(self):
+        self.v072_manifest()
         self.write_manifest()
         result = release.prepare_release(self.directory, self.commit)
         self.assertEqual(result["tag"], "legion-v0.7.2-aaaaaaa")
         self.assertFalse(result["prerelease"])
-        for term in ("d0f4096", "/arm permanent", "/listchannels", "/daily", "Pending HW"):
+        for term in (
+            "d0f4096",
+            "/arm permanent",
+            "/listchannels",
+            "/daily",
+            "Pending HW",
+        ):
             self.assertIn(term, result["notes"])
         for field, invalid in (
             ("commit", "a8f6f580476f0884965bc24fc94e6c0f24867dcb"),
@@ -806,6 +875,58 @@ class ReleaseValidationTests(unittest.TestCase):
             ("antispam_boot_mode", "observe"),
             ("apc_persistent_settings", False),
             ("antispam_persistent_settings", False),
+            ("control_commands", self.manifest["control_commands"][:-1]),
+        ):
+            original = self.manifest[field]
+            self.manifest[field] = invalid
+            self.write_manifest()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                release.prepare_release(self.directory, self.commit)
+            self.manifest[field] = original
+
+    def test_v073_requires_observation_scope_and_safe_production_settings(self):
+        self.v072_manifest()
+        self.manifest.update(
+            legion_version="0.7.3",
+            advertised_firmware_version="2.8.3.Legion0.7.3",
+            commit="65961e2cd524f1746e855357c1991a9d3f639892",
+            cxx_standard=20,
+            zerohop_recency=True,
+            rf_hopstats=True,
+            rf_relays=True,
+            rf_counters_saturating=True,
+            rf_receive_scope="physical-lora-frames-home-profile",
+            rf_relay_identity="last-relay-byte",
+            watch=True,
+            watch_capacity=4,
+            watch_report_pages=4,
+            watch_persistent=False,
+            system_diagnostics=True,
+            sys_flash_writes=False,
+            cc310_warm_session_ms=100,
+            cc310_warm_session_serialized=True,
+            api_reader_byte_budget=1024,
+            api_reader_time_budget_ms=5,
+            api_reader_frame_budget=1,
+            developer_profiling=False,
+            debug_logging=False,
+        )
+        self.manifest["control_commands"] += ["hopstats", "relays", "watch", "sys"]
+        self.write_manifest()
+        result = release.prepare_release(self.directory, self.commit)
+        self.assertEqual(result["tag"], "legion-v0.7.3-aaaaaaa")
+        for term in ("65961e2", "/watch", "/sys", "/hopstats", "/relays", "Pending HW"):
+            self.assertIn(term, result["notes"])
+        for field, invalid in (
+            ("commit", "d0f4096788545fb3c5e22d2a7e52ac6c268caac1"),
+            ("watch_capacity", 8),
+            ("watch_persistent", True),
+            ("sys_flash_writes", True),
+            ("rf_receive_scope", "decoded-only"),
+            ("rf_relay_identity", "full-nodeid"),
+            ("api_reader_frame_budget", 0),
+            ("debug_logging", True),
+            ("developer_profiling", True),
             ("control_commands", self.manifest["control_commands"][:-1]),
         ):
             original = self.manifest[field]

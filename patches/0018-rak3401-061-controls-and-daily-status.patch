@@ -307,7 +307,7 @@ index 25abfcb..c89d729 100644
  };
  } // namespace legion
 diff --git a/src/mesh/RadioLibInterface.cpp b/src/mesh/RadioLibInterface.cpp
-index d2be7df..3dde9dc 100644
+index 072f96f..6848898 100644
 --- a/src/mesh/RadioLibInterface.cpp
 +++ b/src/mesh/RadioLibInterface.cpp
 @@ -42,12 +42,23 @@ static int32_t rssiAtAntenna(int32_t chipRssi)
@@ -335,7 +335,7 @@ index d2be7df..3dde9dc 100644
  
  void LockingArduinoHal::spiEndTransaction()
 diff --git a/src/mesh/RadioLibInterface.h b/src/mesh/RadioLibInterface.h
-index 4de29a8..f5bd9f1 100644
+index 127a9a4..b6c2692 100644
 --- a/src/mesh/RadioLibInterface.h
 +++ b/src/mesh/RadioLibInterface.h
 @@ -63,6 +63,9 @@ class LockingArduinoHal : public ArduinoHal
@@ -349,20 +349,20 @@ index 4de29a8..f5bd9f1 100644
      void spiTransfer(uint8_t *out, size_t len, uint8_t *in) override;
  
 diff --git a/src/mesh/Router.cpp b/src/mesh/Router.cpp
-index cc35ff8..da3a8cc 100644
+index ebe93f2..022ef53 100644
 --- a/src/mesh/Router.cpp
 +++ b/src/mesh/Router.cpp
-@@ -14,6 +14,9 @@
- #include "mesh-pb-constants.h"
- #include "meshUtils.h"
- #include "modules/RoutingModule.h"
+@@ -17,6 +17,9 @@
+ #if !MESHTASTIC_EXCLUDE_TRACEROUTE
+ #include "modules/TraceRouteModule.h"
+ #endif
 +#if RAK3401_LEGION_CONTROL
 +#include "modules/LegionSecretText.h"
 +#endif
  #include <ErriezCRC32.h>
  #include <pb_decode.h>
  #include <pb_encode.h>
-@@ -1281,6 +1284,11 @@ meshtastic_Routing_Error perhapsEncode(meshtastic_MeshPacket *p)
+@@ -1357,6 +1360,11 @@ meshtastic_Routing_Error perhapsEncode(meshtastic_MeshPacket *p)
  
              LOG_DEBUG("Original length - %d ", p->decoded.payload.size);
              LOG_DEBUG("Compressed length - %d ", compressed_len);

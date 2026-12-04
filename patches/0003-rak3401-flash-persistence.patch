@@ -351,7 +351,7 @@ index 0000000..67914b1
 +void legionLogPersistenceStats();
 +#endif
 diff --git a/src/mesh/NodeDB.cpp b/src/mesh/NodeDB.cpp
-index e0647a1..e0d2db8 100644
+index 4c6a887..5d87f03 100644
 --- a/src/mesh/NodeDB.cpp
 +++ b/src/mesh/NodeDB.cpp
 @@ -49,6 +49,10 @@
@@ -365,7 +365,7 @@ index e0647a1..e0d2db8 100644
  #include <vector>
  
  #ifdef MESHTASTIC_ENCRYPTED_STORAGE
-@@ -3356,6 +3360,9 @@ bool NodeDB::saveProto(const char *filename, size_t protoSize, const pb_msgdesc_
+@@ -3391,6 +3395,9 @@ bool NodeDB::saveProto(const char *filename, size_t protoSize, const pb_msgdesc_
      }
  #endif
  
@@ -375,7 +375,7 @@ index e0647a1..e0d2db8 100644
      bool okay = false;
  #ifdef FSCom
      auto f = SafeFile(filename, fullAtomic);
-@@ -3379,6 +3386,7 @@ bool NodeDB::saveProto(const char *filename, size_t protoSize, const pb_msgdesc_
+@@ -3414,6 +3421,7 @@ bool NodeDB::saveProto(const char *filename, size_t protoSize, const pb_msgdesc_
      LOG_ERROR("Filesystem not implemented");
  #endif
      return okay;

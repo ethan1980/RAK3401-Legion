@@ -2,7 +2,7 @@
 
 [Overview](README.md) · [Automatic features](AUTOMATIC-FEATURES.md) · [Rescue backup](RECOVERY.md) · [Energy recovery](ENERGY-RECOVERY.md) · [APC](APC.md) · [Antispam](ANTISPAM.md)
 
-These commands are available in **Legion 0.7.2**. The requesting node and
+These commands are available in **Legion 0.7.3**. The requesting node and
 phone app can use standard Meshtastic. See the
 [feature summary](README.md#what-legion-adds).
 
@@ -52,7 +52,7 @@ their existing rules. Each Legion matches its own name: if two Legions on the
 same LegionRF channel share that short name, both can execute the command.
 Use the full ID to select one uniquely.
 
-The second node in `/trace`, `/ignore`, `/unignore` and `/guard clear` also accepts
+The second node in `/trace`, `/ignore`, `/unignore`, `/guard clear` and `/watch` also accepts
 a short name. Syntax: `/trace (!nodeid | shortname) (!peerid | shortname)`.
 It must resolve to exactly one named entry in the executing Legion's NodeDB.
 Missing or ambiguous names produce an error asking for the full ID. A queued
@@ -69,7 +69,12 @@ it is separate from these node selectors.
 | `/msg (!nodeid \| shortname) <channel> <message>` | The selected Legion broadcasts text on its named channel. |
 | [`/dracarys (!nodeid \| shortname) <channel> <message>`](#dracarys) | Sends the message on the selected channel at maximum available power and 7 hops. Use is under the user's responsibility; the user must assess legality in their region. |
 | `/reboot !nodeid \| shortname` | Schedules a normal restart 20 seconds after acceptance. |
-| `/zerohop (!nodeid \| shortname) [page]` | Lists direct RF peers, short names and SNR. |
+| `/zerohop (!nodeid \| shortname) [page] [snr \| recent]` | Lists direct RF peers, their last direct SNR and sample age; sorts by SNR or most recent. |
+| `/hopstats !nodeid \| shortname` | Counts physical RF frames by hops 0–7 and unknown. |
+| `/relays (!nodeid \| shortname) [page]` | Reports the busiest last-relay bytes, with collision-aware local annotations. |
+| `/watch (add \| del \| reset) (!nodeid \| shortname) (!peerid \| shortname)` | Adds/removes a passive target or resets its measurements. |
+| `/watch list !nodeid \| shortname` | Lists up to four watched full IDs and current short names. |
+| `/watch stats (!nodeid \| shortname) (!peerid \| shortname) [page]` | Reports one watched target in four pages. |
 | `/ignore (!nodeid \| shortname) (!peerid \| shortname)` | The selected Legion ignores the second node. |
 | `/unignore (!nodeid \| shortname) (!peerid \| shortname)` | The selected Legion removes the second node from its effective ignore list. |
 | `/ignorelist (!nodeid \| shortname) [page]` | The selected Legion reports its own ignore list. |
@@ -78,6 +83,7 @@ it is separate from these node selectors.
 | `/ignorelist names (!nodeid \| shortname) [page]` | Lists the name rules with their last seen IDs and drop counters. |
 | `/trace (!nodeid \| shortname) (!peerid \| shortname)` | The selected Legion traces the second node and returns both paths. |
 | `/boot !nodeid \| shortname` | Reports boot evidence and first boot voltages. |
+| `/sys !nodeid \| shortname` | Reports cached reset evidence, uptime, heap and the current task’s stack margin. |
 | `/components !nodeid \| shortname` | Reports CC310 counters, radio SPI, REG1 DC/DC and preference-save counters. |
 | `/daily !nodeid \| shortname` | Reports the last closed 24-hour MeshHealth cut and its age. |
 | `/position !nodeid \| shortname` | Reports local position, validity, precision and configured LoRa/MQTT publication. |
@@ -315,15 +321,115 @@ APC explicitly and use `/backup replace` only when you want to save the new sett
 
 ## Direct-peer and traceroute reports
 
-`/zerohop` lists current-boot direct RF observations, sorted by descending SNR.
-Zero and negative SNR are valid. It is a passive directory, not an active scan or
-a guarantee of bidirectional reachability.
+### Direct peers and age
+
+`/zerohop (!nodeid | shortname) [page] [snr | recent]` lists qualified direct
+RF peers from the current boot and permanent radio profile, up to 128 rows.
+The default order is descending `snr`; `recent` puts the latest direct observation
+first. The SNR and `age:Ns` belong to the same last witnessed direct sample.
+Zero and negative SNR are valid. Unknown hops, API/MQTT ingress and temporary
+radio profiles cannot create a direct witness. This is a passive directory;
+it does not prove bidirectional reachability.
+
+**Examples — replace the sample node name:**
+
+```text
+/zerohop PSVR
+/zerohop PSVR recent
+/zerohop !2fcd88d4 2 recent
+```
 
 Zero-hop and ignore-list pages use a **15-minute frozen snapshot** tied to the
 requesting node and channel. Repeating page 1 reuses that snapshot, including an
-empty one. Follow the reply's `Next:` command for more pages; a new capture is
-created after expiry. Radio changes invalidate the zero-hop capture. Reports
-hold up to 128 rows and explicitly mark overflow as `partial`.
+empty one; zero-hop age is measured at capture. Follow `Next:` for more pages.
+Expiry creates a new capture. Changing zero-hop sort order requires page 1.
+A permanent radio change invalidates its capture and measurements; overflow
+is marked `partial`.
+
+### Passive RF: hops and relays
+
+```text
+/hopstats !nodeid | shortname
+/relays (!nodeid | shortname) [page]
+```
+
+These counters describe **physical LoRa frames received on the permanent radio
+profile**, before duplicate filtering or decryption. Repeated copies and RF
+returns of this node's own origin count separately. A gateway-marked `via_mqtt`
+frame received over LoRa still counts; direct MQTT/API injection does not.
+Frames rejected before this receive hook (radio/header errors or packet-pool
+allocation failures) are outside these counters. Temporary radio profiles are
+excluded. This differs from DAILY's counts of
+unique origins. Measurements restart at boot or a permanent radio change.
+
+`/hopstats` returns the observation span in seconds, `RX` total and buckets
+`0` through `7`; `?` means unknown. Unknown does not mean direct. Counters
+saturate instead of wrapping; `cap` identifies saturation.
+
+`/relays` groups the **last-relay byte carried in the radio header** for frames
+with known hops greater than zero. It reports up to 16 ranked byte buckets,
+two per page. `RX` is all RF frames, `D` direct frames, `H?` unknown hops,
+`R?` forwarded frames with unknown relay byte, and `O` forwarded counts outside
+the top 16. A row such as `0x55 AZTH 12` is a byte bucket, not proof of a full
+NodeID. An optional short name is an orientation from the local NodeDB only;
+multiple matches show `ambiguous`. IDs ending in `00` share the on-wire `ff`
+representation with IDs ending in `ff`. Byte `00` remains unknown.
+
+Page 1 captures the current ranking; subsequent pages stay frozen for up to
+15 minutes and are tied to the requester, channel and radio context. The same
+requester can refresh with page 1; another receives `Report busy` while it is
+active. Follow `Next:` and keep the normal command cooldown.
+
+### WATCH
+
+```text
+/watch add (!nodeid | shortname) (!peerid | shortname)
+/watch del (!nodeid | shortname) (!peerid | shortname)
+/watch list !nodeid | shortname
+/watch stats (!nodeid | shortname) (!peerid | shortname) [page]
+/watch reset (!nodeid | shortname) (!peerid | shortname)
+```
+
+The first selector chooses the observing Legion; the second chooses the observed
+origin. Both accept IDs or actual short names. A peer name must resolve uniquely
+in that Legion's NodeDB and is rechecked before execution. A full ID can be
+added before it is known locally. The observer cannot watch itself.
+
+**Examples — PSVR and AZTH are sample names:**
+
+```text
+/watch add PSVR AZTH
+/watch stats PSVR !12345678
+/watch list !2fcd88d4
+```
+
+WATCH has **four slots** keyed by full origin ID. It observes traffic already
+arriving; it sends no probe and performs no additional decryption. Adding an
+existing target preserves its statistics. `del` removes a target; `reset` clears
+only that target's measurements. Both list and statistics are **RAM-only**:
+reboot clears all targets. A permanent radio change keeps the targets but starts
+fresh measurement sessions. A full list replies `WATCH full (4 slots)`.
+
+| Stats page | Fields and sample scope |
+| --- | --- |
+| 1 | Observation span, `RF` physical frames, radio payload `bytes` excluding the LoRa header, `sigN` direct signal samples, `dec` decoded observations, sample age and `I` minimum/maximum inter-frame interval in seconds. Zero-second intervals can be duplicates received within one second. |
+| 2 | Confirmed direct samples only: `R` RSSI in dBm and `S` SNR in dB, with mean, min, max and sample standard deviation (`sd`). Missing direct evidence says so. |
+| 3 | Physical RF frames by hops 0–7 and unknown `?`. |
+| 4 | **Decoded observations only**: `NI` NodeInfo, `PO` position, `TE` telemetry, `TX` text, `AD` admin, `RT` routing, `TR` traceroute and `OT` other. Also the last physical frame's hop value (`-1` unknown) and relay byte. |
+
+Physical frames, confirmed direct signal samples and post-decode port observations
+have **different denominators**. Duplicate, undecryptable or filtered RF frames
+can raise `RF` without raising `dec` or `sigN`. The port distribution does not
+classify every physical frame. `NA` indicates missing evidence and `cap` saturation.
+WATCH never infers an unknown hop count as direct.
+
+`stats` page 1 freezes a four-page capture; ages refer to that instant. Follow
+`Next:` within 15 minutes. It belongs to the requester, target, private channel
+and current radio/watch context. A list edit or reset invalidates it. The same
+requester can refresh with page 1; another receives `Report busy` while active.
+No observation command saves configuration or changes APC, antispam or backup.
+
+### Traceroute
 
 `/trace` uses the target's recorded channel, or the primary channel for an unknown
 target. A successful result contains `1/2 out` and `2/2 back`; paths can differ.
@@ -369,6 +475,19 @@ remain separate.
 | `USB` | Node VBUS detection at that boot sample; external solar charging can still show zero. |
 
 The report adds no flash writes. `NA` means unavailable.
+
+## System diagnostics
+
+`/sys !nodeid | shortname` returns cached boot reset evidence, monotonic uptime
+in seconds, free/total heap and its recorded minimum, and the current task's
+minimum unused stack margin. Heap and stack values are **bytes**. The report
+names the sampled task; its stack margin is not a measurement of every task.
+`NA` is used where a value is unavailable. Reset evidence uses the same captured
+reason and mask as `/boot`; an unknown reason remains unknown.
+
+This is a read-only query: it does not restart peripherals, write flash, reset
+statistics or change the backup. `/backup status` retains its existing rescue
+meaning.
 
 ## Component fields
 

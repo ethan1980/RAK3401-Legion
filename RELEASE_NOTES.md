@@ -1,3 +1,59 @@
+# Legion 0.7.3
+
+Legion 0.7.3 uses the approved Meshtastic **v2.8.3.65961e2 Alpha** release,
+pinned to `65961e2cd524f1746e855357c1991a9d3f639892`, and advertises
+**`2.8.3.Legion0.7.3`** on the RAK3401 1W with RAK13302.
+
+- **Direct peer recency.** `/zerohop (!nodeid | shortname) [page] [snr | recent]`
+  adds the age of the last qualified direct sample and optional recent-first
+  ordering. The existing direct-RF qualification, 128-row bound and captured
+  pagination remain.
+- **Hop statistics.** `/hopstats !nodeid | shortname` counts physical RF frames
+  by hops 0–7 and unknown. Duplicate and own-origin RF copies count; local
+  API/MQTT ingress and temporary radio profiles do not.
+- **Last relays.** `/relays (!nodeid | shortname) [page]` captures the top 16
+  on-wire relay-byte buckets, two per page, with unknown/other counters and
+  collision-aware local names. A byte is not a complete NodeID.
+- **WATCH.** `/watch add|del|reset (!nodeid | shortname) (!peerid | shortname)`,
+  `/watch list !nodeid | shortname` and
+  `/watch stats (!nodeid | shortname) (!peerid | shortname) [page]` observe up
+  to four full IDs in RAM. Four report pages cover physical traffic, confirmed
+  direct signal, hops and separately labeled decoded-port samples. No probes
+  or additional decryption. Reboot clears the list; permanent radio changes
+  keep targets and restart measurements.
+- **System diagnostics.** `/sys !nodeid | shortname` reads cached reset evidence,
+  uptime, heap and the current task's minimum stack margin in bytes. Unsupported
+  values stay `NA`; the query does not write flash or alter backup status.
+- **Internal work.** Adapts the patch series to C++20 and the new radio/queue
+  interfaces, preserving upstream CC310 and interrupt/variant LTO guards.
+  Coordinates a 100 ms warm CC310 idle window and bounds serial API reader
+  dispatches. Production DEBUG traces are compiled out; INFO and faults remain.
+  Optional developer timing summaries are disabled in release assets.
+
+All selectors continue to accept **`!nodeid | shortname`**. The pipe means “or”
+and is not typed. Names such as PSVR/AZTH are examples only. Peer names must
+resolve uniquely and are revalidated. See [Commands](COMMANDS.md) for precise
+field meanings, sample denominators, limits and pagination. Both illustrated
+manuals are updated to edition **1.8** with the tools in their corresponding
+sections.
+
+**Pending HW:** the 0.7.3 base migration, new reports and optimizations. Previous
+command and permanent-arming observations belong to earlier versions. Automated
+host and compiled-image checks do not establish RF output, range, OTA completion,
+current consumption or battery savings on this new build.
+
+Use the **UF2 over USB** or **OTA ZIP with nRF Connect** from this release's
+assets. They are application-only packages and preserve ordinary preferences
+and the rescue reserve. Backups remain explicit. Existing APC/antispam and
+saved permanent arming keep their startup checks and fresh-session behavior.
+Previous releases remain available for rollback.
+
+[Commands](COMMANDS.md) · [Automatic features](AUTOMATIC-FEATURES.md) ·
+[Manual en español](docs/Legion-Spanish-friendly-user-manual.pdf) ·
+[English manual](docs/Legion-English-friendly-user-manual.pdf)
+
+---
+
 # Legion 0.7.2
 
 Legion 0.7.2 uses Meshtastic nightly **2.8.3.d0f4096**, pinned to

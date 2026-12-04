@@ -1,0 +1,1631 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index 8598fbc..479a2a3 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -1,4 +1,8 @@
+ #include "configuration.h"
++#if RAK3401_LEGION_CC310
++#include "platform/nrf52/LegionCrypto.h"
++#endif
++#include "modules/LegionProfiler.h"
+ #ifdef ARCH_PORTDUINO_WASM
+ #include <emscripten.h>
+ #endif
+@@ -1658,6 +1662,14 @@ void loop()
+     waypointStoreAutosaveTick();
+ #endif
+     long delayMsec = mainController.runOrDelay();
++#if RAK3401_LEGION_CC310
++    const uint32_t cryptoDelay = legionCc310IdlePoll();
++    if (cryptoDelay != UINT32_MAX && delayMsec > static_cast<long>(cryptoDelay))
++        delayMsec = cryptoDelay;
++#endif
++#if LEGION_DEVELOPER_PROFILE
++    legion::profilePoll();
++#endif
+ 
+     // We want to sleep as long as possible here - because it saves power
+     if (!runASAP && loopCanSleep()) {
+diff --git a/src/mesh/StreamAPI.cpp b/src/mesh/StreamAPI.cpp
+index 7d3ca39..1d2729f 100644
+--- a/src/mesh/StreamAPI.cpp
++++ b/src/mesh/StreamAPI.cpp
+@@ -2,8 +2,13 @@
+ // variant defines mesh-pb-constants.h needs (portduino resolves MAX_NUM_NODES at runtime).
+ #include "configuration.h"
+ 
++#include "modules/LegionProfiler.h"
+ #include "PowerFSM.h"
+ #include "StreamAPI.h"
++#include "UptimeClock.h"
++#if LEGION_API_READ_BUDGET
++#include "modules/LegionApiBudget.h"
++#endif
+ #include "Throttle.h"
+ #include "concurrency/LockGuard.h"
+ #include "gps/RTC.h"
+@@ -135,12 +140,21 @@ int32_t StreamAPI::handleRecStream(const char *buf, uint16_t bufLen)
+  */
+ int32_t StreamAPI::readStream()
+ {
++    LEGION_PROFILE_SCOPE(Api);
+     if (!stream->available()) {
+         // Nothing available this time, if the computer has talked to us recently, poll often, otherwise let CPU sleep a long time
+         bool recentRx = Throttle::isWithinTimespanMs(lastRxMsec, 2000);
+         return recentRx ? 5 : 250;
+     } else {
+-        while (stream->available()) { // Currently we never want to block
++#if LEGION_API_READ_BUDGET
++        legion::ApiReadBudget budget(Time::getMillis());
++#endif
++        while (stream->available()) {
++#if LEGION_API_READ_BUDGET
++            if (!budget.allow(Time::getMillis()))
++                break;
++            budget.readByte();
++#endif
+             int cInt = stream->read();
+             if (cInt < 0)
+                 break; // We ran out of characters (even though available said otherwise) - this can happen on rf52 adafruit
+@@ -182,6 +196,9 @@ int32_t StreamAPI::readStream()
+ 
+                         // If we didn't just fail the packet and we now have the right # of bytes, parse it
+                         handleToRadio(rxBuf + HEADER_LEN, len);
++#if LEGION_API_READ_BUDGET
++                        budget.completedFrame();
++#endif
+                     }
+             }
+         }
+diff --git a/src/modules/LegionApiBudget.h b/src/modules/LegionApiBudget.h
+new file mode 100644
+index 0000000..095358a
+--- /dev/null
++++ b/src/modules/LegionApiBudget.h
+@@ -0,0 +1,21 @@
++#pragma once
++#include <cstddef>
++#include <cstdint>
++namespace legion
++{
++// Limit one serial reader dispatch. Partial frame state remains owned by
++// StreamAPI.
++class ApiReadBudget
++{
++  public:
++    explicit ApiReadBudget(uint32_t now) : started(now) {}
++    bool allow(uint32_t now) const { return bytes < 1024 && !complete && uint32_t(now - started) < 5; }
++    void readByte() { ++bytes; }
++    void completedFrame() { complete = true; }
++
++  private:
++    uint32_t started;
++    uint16_t bytes = 0;
++    bool complete = false;
++};
++} // namespace legion
+diff --git a/src/modules/LegionControlModule.cpp b/src/modules/LegionControlModule.cpp
+index 68a44f8..555e3cc 100644
+--- a/src/modules/LegionControlModule.cpp
++++ b/src/modules/LegionControlModule.cpp
+@@ -1,10 +1,11 @@
+ #include "LegionControlModule.h"
+ 
+ #if RAK3401_LEGION_CONTROL
++#include "modules/LegionProfiler.h"
++
+ #include "Channels.h"
+-#include "LegionScramble.h"
+ #include "LegionAutoArm.h"
+-#include "mesh/PositionPrecision.h"
++#include "LegionScramble.h"
+ #include "MeshService.h"
+ #include "NodeDB.h"
+ #include "PowerStatus.h"
+@@ -13,6 +14,7 @@
+ #include "main.h"
+ #include "mesh/LegionNameIgnore.h"
+ #include "mesh/LegionRecovery.h"
++#include "mesh/PositionPrecision.h"
+ #include "mesh/Router.h"
+ #include "power/RAK3401LegionPower.h"
+ #include "xmodem.h"
+@@ -21,6 +23,7 @@
+ #endif
+ #if RAK3401_LEGION_BOOT
+ #include "platform/nrf52/LegionBoot.h"
++#include "platform/nrf52/LegionSystem.h"
+ #endif
+ #if RAK3401_LEGION_COMPONENTS
+ #include "platform/nrf52/LegionComponents.h"
+@@ -156,7 +159,8 @@ bool LegionControlModule::tryScramble(const meshtastic_MeshPacket &packet) const
+     if (packet.which_payload_variant != meshtastic_MeshPacket_decoded_tag ||
+         packet.decoded.portnum != meshtastic_PortNum_TEXT_MESSAGE_APP || !isBroadcast(packet.to) ||
+         packet.decoded.payload.size > sizeof(packet.decoded.payload.bytes) ||
+-        !legion::isScrambleCommand(packet.decoded.payload.bytes, packet.decoded.payload.size, nodeDB->getNodeNum(), owner.short_name))
++        !legion::isScrambleCommand(packet.decoded.payload.bytes, packet.decoded.payload.size, nodeDB->getNodeNum(),
++                                   owner.short_name))
+         return false;
+     Channel control;
+     if (!findControlChannel(control) || control.index != packet.channel)
+@@ -179,7 +183,8 @@ ProcessMessage LegionControlModule::handleReceived(const meshtastic_MeshPacket &
+     Channel control;
+     if (!findControlChannel(control) || control.index != packet.channel)
+         return ProcessMessage::CONTINUE;
+-    const auto request = legion::parseControl(packet.decoded.payload.bytes, packet.decoded.payload.size, nodeDB->getNodeNum(), owner.short_name);
++    const auto request =
++        legion::parseControl(packet.decoded.payload.bytes, packet.decoded.payload.size, nodeDB->getNodeNum(), owner.short_name);
+     if (request.command == legion::ControlCommand::None)
+         return ProcessMessage::CONTINUE;
+     const uint32_t now = Time::getMillis();
+@@ -225,7 +230,45 @@ void LegionControlModule::observeLink(const meshtastic_MeshPacket &packet, int8_
+                         packet.has_rx_rssi && !packet.via_mqtt && hopsAway == 0 && std::isfinite(packet.rx_snr) &&
+                         packet.rx_snr >= -128 && packet.rx_snr <= 127;
+     concurrency::LockGuard guard(&stateLock);
+-    directLinks.observe(packet.from, radioGeneration, direct);
++    if (nodeDB->isLoraSlotTransient())
++        return;
++    advanceObservations();
++    directLinks.observe(packet.from, radioGeneration, direct, Time::getUptimeSecs(), direct ? packet.rx_snr : 0);
++    if (packet.transport_mechanism == meshtastic_MeshPacket_TransportMechanism_TRANSPORT_LORA && packet.has_rx_rssi) {
++        if (auto *entry = observations.find(packet.from)) {
++            if (packet.which_payload_variant == meshtastic_MeshPacket_decoded_tag) {
++                uint8_t port = 7;
++                switch (packet.decoded.portnum) {
++                case meshtastic_PortNum_NODEINFO_APP:
++                    port = 0;
++                    break;
++                case meshtastic_PortNum_POSITION_APP:
++                    port = 1;
++                    break;
++                case meshtastic_PortNum_TELEMETRY_APP:
++                    port = 2;
++                    break;
++                case meshtastic_PortNum_TEXT_MESSAGE_APP:
++                    port = 3;
++                    break;
++                case meshtastic_PortNum_ADMIN_APP:
++                    port = 4;
++                    break;
++                case meshtastic_PortNum_ROUTING_APP:
++                    port = 5;
++                    break;
++                case meshtastic_PortNum_TRACEROUTE_APP:
++                    port = 6;
++                    break;
++                default:
++                    break;
++                }
++                entry->observeDecoded(port);
++            }
++            if (direct)
++                entry->observeSignal(packet.rx_rssi, packet.rx_snr);
++        }
++    }
+     if (direct && !nodeDB->isLoraSlotTransient()) {
+         advanceMeshHealth();
+         meshHealth.hear(packet.from, 0);
+@@ -243,8 +286,180 @@ void LegionControlModule::advanceMeshHealth()
+     meshHealth.advance(Time::getMillisMonotonic(), radioGeneration, nodeDB->committedLoraSlot(), config.device.role);
+ }
+ 
++void LegionControlModule::advanceObservations()
++{
++    if (!nodeDB->isLoraSlotTransient() &&
++        observations.advance(radioGeneration, Time::getUptimeSecs(), nodeDB->committedLoraSlot()))
++        directLinks = {};
++}
++
++bool LegionControlModule::observationLive(const ObservationReport &report, const Pending &command) const
++{
++    return report.valid && Throttle::isWithinTimespanMs(report.createdAt, legion::CONTROL_SNAPSHOT_MS) &&
++           sameChannel(report.control, command.control) && report.generation == radioGeneration &&
++           report.slot == nodeDB->committedLoraSlot();
++}
++
++void LegionControlModule::bindObservation(ObservationReport &report, const Pending &command, uint32_t now)
++{
++    report.control = command.control;
++    report.from = command.from;
++    report.createdAt = now;
++    report.generation = radioGeneration;
++    report.slot = nodeDB->committedLoraSlot();
++    report.valid = true;
++}
++
++void LegionControlModule::queryHops(uint8_t channel)
++{
++    legion::HopObservationCounters copy;
++    {
++        concurrency::LockGuard guard(&stateLock);
++        advanceObservations();
++        copy = observations.counters;
++    }
++    char text[legion::CONTROL_TEXT_MAX + 1];
++    if (copy.format(text, sizeof(text), nodeDB->getNodeNum(), Time::getUptimeSecs()))
++        sendText(channel, text);
++}
++
++void LegionControlModule::queryRelays(const Pending &command, uint32_t now)
++{
++    const uint16_t page = command.request.page;
++    const bool live = observationLive(relayReport, command);
++    if (live && relayReport.from != command.from) {
++        reply(command.control.index, "Report busy; another requester has an active snapshot");
++        return;
++    }
++    if (page == 1) {
++        {
++            concurrency::LockGuard guard(&stateLock);
++            advanceObservations();
++            relayReport.capture.capture(observations.counters, ++nextReport, Time::getUptimeSecs());
++        }
++        // A byte is not a full node ID. Annotate only unambiguous local matches.
++        for (size_t r = 0; r < relayReport.capture.count; ++r) {
++            auto &row = relayReport.capture.rows[r];
++            unsigned matches = 0;
++            for (size_t i = 0; i < nodeDB->getNumMeshNodes(); ++i) {
++                const auto *node = nodeDB->getMeshNodeByIndex(i);
++                if (!legion::validPeer(node->num) || nodeDB->getLastByteOfNodeNum(node->num) != row.relay)
++                    continue;
++                if (++matches == 1 && legion::validUtf8(reinterpret_cast<const uint8_t *>(node->short_name),
++                                                        strnlen(node->short_name, sizeof(node->short_name)))) {
++                    std::memcpy(row.name, node->short_name, sizeof(row.name));
++                    row.name[sizeof(row.name) - 1] = '\0';
++                } else if (matches > 1) {
++                    row.ambiguous = true;
++                    row.name[0] = '\0';
++                    break;
++                }
++            }
++        }
++        bindObservation(relayReport, command, now);
++    } else if (!live) {
++        reply(command.control.index, "Snapshot expired or changed; request page 1");
++        return;
++    }
++    char text[legion::CONTROL_TEXT_MAX + 1];
++    if (relayReport.capture.format(text, sizeof(text), nodeDB->getNodeNum(), page))
++        sendText(command.control.index, text);
++    else
++        reply(command.control.index, "Invalid page; request page 1");
++}
++
++void LegionControlModule::watch(const Pending &command, uint32_t now)
++{
++    const auto &r = command.request;
++    if (r.watchAction == 3) {
++        uint32_t ids[legion::WATCH_CAPACITY]{};
++        {
++            concurrency::LockGuard guard(&stateLock);
++            advanceObservations();
++            for (size_t i = 0; i < legion::WATCH_CAPACITY; ++i)
++                ids[i] = observations.targets[i].node;
++        }
++        char text[legion::CONTROL_TEXT_MAX + 1];
++        size_t used = 0;
++        legion::observationAppend(text, sizeof(text), used, "!%08lx WATCH RAM 4 slots", (unsigned long)nodeDB->getNodeNum());
++        for (const auto id : ids) {
++            if (!id)
++                continue;
++            const auto *node = nodeDB->getMeshNode(id);
++            legion::observationAppend(text, sizeof(text), used, "\n!%08lx %.4s", (unsigned long)id,
++                                      node ? node->short_name : "?");
++        }
++        sendText(command.control.index, text);
++        return;
++    }
++    if (r.watchAction != 4) {
++        bool ok;
++        {
++            concurrency::LockGuard guard(&stateLock);
++            advanceObservations();
++            ok = r.watchAction == 1   ? observations.add(r.target, Time::getUptimeSecs())
++                 : r.watchAction == 2 ? observations.remove(r.target)
++                                      : observations.reset(r.target, Time::getUptimeSecs());
++        }
++        if (ok)
++            watchReport.valid = false;
++        reply(command.control.index, !ok ? (r.watchAction == 1 ? "WATCH full (4 slots)" : "Target not watched")
++                                         : (r.watchAction == 1   ? "WATCH added (RAM only)"
++                                            : r.watchAction == 2 ? "WATCH removed"
++                                                                 : "WATCH statistics reset"));
++        return;
++    }
++    uint32_t revision;
++    {
++        concurrency::LockGuard guard(&stateLock);
++        advanceObservations();
++        revision = observations.stateRevision();
++    }
++    const bool live = observationLive(watchReport, command) && watchReport.revision == revision;
++    if (live && watchReport.from != command.from) {
++        reply(command.control.index, "Report busy; another requester has an active snapshot");
++        return;
++    }
++    if (r.page == 1) {
++        bool found = false;
++        {
++            concurrency::LockGuard guard(&stateLock);
++            if (const auto *entry = observations.find(r.target)) {
++                watchReport.stats = *entry;
++                watchReport.revision = observations.stateRevision();
++                watchReport.capturedSec = Time::getUptimeSecs();
++                found = true;
++            }
++        }
++        if (!found) {
++            reply(command.control.index, "Target not watched; add it first");
++            return;
++        }
++        watchReport.token = ++nextReport;
++        bindObservation(watchReport, command, now);
++    } else if (!live || watchReport.stats.node != r.target) {
++        reply(command.control.index, "Snapshot expired or changed; request page 1");
++        return;
++    }
++    char text[legion::CONTROL_TEXT_MAX + 1];
++    if (watchReport.stats.format(text, sizeof(text), nodeDB->getNodeNum(), watchReport.token, r.page, watchReport.capturedSec))
++        sendText(command.control.index, text);
++}
++
+ void LegionControlModule::observeMeshRx(const meshtastic_MeshPacket &packet, int8_t hopsAway)
+ {
++    LEGION_PROFILE_SCOPE(Rf);
++    // Called at the physical receive boundary, before decryption and duplicate
++    // filtering. Count RF copies of our own origin and gateway-marked RF frames
++    // as RF too.
++    if (packet.transport_mechanism == meshtastic_MeshPacket_TransportMechanism_TRANSPORT_LORA && packet.has_rx_rssi &&
++        legion::validPeer(packet.from) && !nodeDB->isLoraSlotTransient()) {
++        concurrency::LockGuard guard(&stateLock);
++        advanceObservations();
++        const uint32_t bytes = packet.which_payload_variant == meshtastic_MeshPacket_encrypted_tag ? packet.encrypted.size
++                                                                                                   : packet.decoded.payload.size;
++        observations.observe(packet.from, bytes, hopsAway, packet.relay_node, Time::getUptimeSecs());
++    }
+     if (packet.via_mqtt || packet.from == nodeDB->getNodeNum() || nodeDB->isLoraSlotTransient())
+         return;
+     if (hopsAway == 0 && (!packet.has_rx_rssi || !std::isfinite(packet.rx_snr) || packet.rx_snr < -128 || packet.rx_snr > 127))
+@@ -329,7 +544,8 @@ bool LegionControlModule::sendText(uint8_t channel, const char *text, legion::Co
+         const uint32_t id = packet->id;
+         if (service->sendToMesh(packet, RX_SRC_LOCAL, true) == 0)
+             return true;
+-        // An early router rejection may precede transfer of the RF tag to the queue.
++        // An early router rejection may precede transfer of the RF tag to the
++        // queue.
+         legionTrafficForget(packet, id);
+         return false;
+     }
+@@ -448,7 +664,9 @@ void LegionControlModule::pollPositionNotice(uint32_t now)
+     if (!findControlChannel(control))
+         return;
+     char text[legion::CONTROL_TEXT_MAX + 1];
+-    std::snprintf(text, sizeof(text), "!%08lx: Fixed position is invalid. Set valid coordinates in Position settings.",
++    std::snprintf(text, sizeof(text),
++                  "!%08lx: Fixed position is invalid. Set valid coordinates in "
++                  "Position settings.",
+                   (unsigned long)nodeDB->getNodeNum());
+     if (sendText(control.index, text))
+         positionNotice.queued(now);
+@@ -460,34 +678,41 @@ void LegionControlModule::report(const Pending &command, uint32_t now, bool zero
+ {
+     auto &snapshot = zeroHop ? zeroHopReport : ignoreReport;
+     const uint16_t page = command.request.page;
+-    const bool live = snapshot.valid && Throttle::isWithinTimespanMs(snapshot.createdAt, legion::CONTROL_SNAPSHOT_MS) &&
+-                      sameChannel(snapshot.control, command.control) && (!zeroHop || snapshot.generation == radioGeneration);
++    bool live = snapshot.valid && Throttle::isWithinTimespanMs(snapshot.createdAt, legion::CONTROL_SNAPSHOT_MS) &&
++                sameChannel(snapshot.control, command.control) &&
++                (!zeroHop || (snapshot.generation == radioGeneration && snapshot.slot == nodeDB->committedLoraSlot()));
+     if (live && snapshot.from != command.from) {
+         reply(command.control.index, "Report busy; another requester has an active snapshot");
+         return;
+     }
++    if (zeroHop && snapshot.recent != command.request.recent)
++        live = false;
+     if (!live) {
+         snapshot.valid = false;
+         if (page != 1) {
+             reply(command.control.index, "Snapshot expired or changed; request page 1");
+             return;
+         }
+-        snapshot.directory.clear(zeroHop, ++nextReport);
++        snapshot.recent = command.request.recent;
++        snapshot.directory.clear(zeroHop, ++nextReport, zeroHop ? zeroHopTimes : nullptr, snapshot.recent);
++        snapshot.capturedSec = Time::getUptimeSecs();
+         for (size_t i = 0; i < nodeDB->getNumMeshNodes(); ++i) {
+             const auto node = nodeDB->getMeshNodeByIndex(i);
+             if (!legion::validPeer(node->num) || node->num == nodeDB->getNodeNum())
+                 continue;
+             if (zeroHop) {
+                 bool witnessed;
++                uint32_t seenSec = 0;
++                int16_t snrQ4 = 0;
+                 {
+                     concurrency::LockGuard guard(&stateLock);
+-                    witnessed = directLinks.qualifies(node->num, radioGeneration);
++                    witnessed = directLinks.qualifies(node->num, radioGeneration, &seenSec, &snrQ4);
+                 }
+                 if (!witnessed || !node->has_hops_away || node->hops_away != 0 || !nodeInfoLiteHasSnr(node) ||
+                     nodeInfoLiteViaMqtt(node) || !nodeInfoLiteHeardOnSlot(node, nodeDB->committedLoraSlot()) ||
+                     !std::isfinite(node->snr) || node->snr < -128 || node->snr > 127)
+                     continue;
+-                snapshot.directory.add(node->num, node->short_name, node->snr);
++                snapshot.directory.add(node->num, node->short_name, snrQ4 / 4.0f, seenSec);
+             } else if (nodeInfoLiteIsIgnored(node))
+                 snapshot.directory.add(node->num, node->short_name);
+         }
+@@ -509,10 +734,11 @@ void LegionControlModule::report(const Pending &command, uint32_t now, bool zero
+         snapshot.from = command.from;
+         snapshot.createdAt = now;
+         snapshot.generation = radioGeneration;
++        snapshot.slot = nodeDB->committedLoraSlot();
+         snapshot.valid = true;
+     }
+     char output[legion::CONTROL_TEXT_MAX + 1];
+-    if (snapshot.directory.format(output, sizeof(output), nodeDB->getNodeNum(), page))
++    if (snapshot.directory.format(output, sizeof(output), nodeDB->getNodeNum(), page, snapshot.capturedSec))
+         sendText(command.control.index, output);
+     else
+         reply(command.control.index, "Invalid page; request page 1");
+@@ -616,10 +842,9 @@ void LegionControlModule::apc(const Pending &command, uint32_t now)
+ #endif
+         const bool changed = setApcMode(mode, command.control, primary);
+         char output[150];
+-        std::snprintf(output, sizeof(output), "APC %s%s; %s; AUTOARM:%s", legion::apcModeName(mode),
+-                      changed ? " selected" : " unchanged",
+-                      mode == legion::ApcMode::On ? "S1+S2 armed after warmup" : "normal TX/relays",
+-                      autoArmEnabled ? "saved" : "OFF");
++        std::snprintf(
++            output, sizeof(output), "APC %s%s; %s; AUTOARM:%s", legion::apcModeName(mode), changed ? " selected" : " unchanged",
++            mode == legion::ApcMode::On ? "S1+S2 armed after warmup" : "normal TX/relays", autoArmEnabled ? "saved" : "OFF");
+         reply(command.control.index, output);
+         return;
+     }
+@@ -771,7 +996,8 @@ void LegionControlModule::arm(const Pending &command)
+     const bool enable = command.request.command == legion::ControlCommand::Arm;
+     Channel primary;
+     if (enable && !canArmApc(primary)) {
+-        reply(command.control.index, "Arm requires CLIENT, stable configuration and no pending restart/transfer");
++        reply(command.control.index, "Arm requires CLIENT, stable configuration "
++                                     "and no pending restart/transfer");
+         return;
+     }
+     const bool permanent = enable && command.request.permanent;
+@@ -785,8 +1011,8 @@ void LegionControlModule::arm(const Pending &command)
+     setGuardMode(enable ? legion::GuardMode::On : legion::GuardMode::Off);
+     setApcMode(enable ? legion::ApcMode::On : legion::ApcMode::Off, command.control, primary);
+     reply(command.control.index, permanent ? "APC ON (S1+S2). SPAM ON. AUTOARM saved."
+-                                : enable  ? "APC ON (S1+S2). SPAM ON."
+-                                          : "APC OFF. SPAM OFF.");
++                                 : enable  ? "APC ON (S1+S2). SPAM ON."
++                                           : "APC OFF. SPAM OFF.");
+ }
+ 
+ void LegionControlModule::guard(const Pending &command, uint32_t now)
+@@ -887,7 +1113,8 @@ void LegionControlModule::execute(const Pending &command, uint32_t now)
+             usage = "Usage: /dracarys !nodeid <channel> <message>";
+             break;
+         case legion::ControlCommand::Guard:
+-            usage = "Usage: /guard status|observe|on|off !legionid; /guard clear !legionid !peerid";
++            usage = "Usage: /guard status|observe|on|off !legionid; /guard clear "
++                    "!legionid !peerid";
+             break;
+         case legion::ControlCommand::SpamList:
+             usage = "Usage: /spamlist !legionid [positive page]";
+@@ -903,7 +1130,21 @@ void LegionControlModule::execute(const Pending &command, uint32_t now)
+             usage = "Usage: /reboot !nodeid";
+             break;
+         case legion::ControlCommand::ZeroHop:
+-            usage = "Usage: /zerohop !nodeid [positive page]";
++            usage = "Usage: /zerohop !nodeid|shortname [page] [snr|recent]";
++            break;
++        case legion::ControlCommand::HopStats:
++            usage = "Usage: /hopstats !nodeid|shortname";
++            break;
++        case legion::ControlCommand::Relays:
++            usage = "Usage: /relays !nodeid|shortname [page 1-8]";
++            break;
++        case legion::ControlCommand::Watch:
++            usage = "Usage: /watch add|del|reset !nodeid|shortname "
++                    "!targetid|shortname; /watch list !nodeid|shortname; /watch "
++                    "stats !nodeid|shortname !targetid|shortname [page 1-4]";
++            break;
++        case legion::ControlCommand::System:
++            usage = "Usage: /sys !nodeid|shortname";
+             break;
+         case legion::ControlCommand::Trace:
+             usage = "Usage: /trace !legionid !targetid (different, non-reserved full "
+@@ -977,6 +1218,12 @@ void LegionControlModule::execute(const Pending &command, uint32_t now)
+     }
+ #endif
+ #if RAK3401_LEGION_BOOT
++    if (request.command == legion::ControlCommand::System) {
++        char output[legion::CONTROL_TEXT_MAX + 1];
++        if (legionSystemFormat(output, sizeof(output), nodeDB->getNodeNum()))
++            sendText(channel, output);
++        return;
++    }
+     if (request.command == legion::ControlCommand::Boot) {
+         char output[legion::CONTROL_TEXT_MAX + 1];
+         if (legionBootFormat(output, sizeof(output), nodeDB->getNodeNum()))
+@@ -992,6 +1239,18 @@ void LegionControlModule::execute(const Pending &command, uint32_t now)
+         return;
+     }
+ #endif
++    if (request.command == legion::ControlCommand::HopStats) {
++        queryHops(channel);
++        return;
++    }
++    if (request.command == legion::ControlCommand::Relays) {
++        queryRelays(command, now);
++        return;
++    }
++    if (request.command == legion::ControlCommand::Watch) {
++        watch(command, now);
++        return;
++    }
+     if (request.command == legion::ControlCommand::Daily) {
+         queryDaily(channel);
+         return;
+@@ -1198,7 +1457,8 @@ void LegionControlModule::queryPosition(uint8_t channel)
+     char output[legion::CONTROL_TEXT_MAX + 1];
+     const int length = std::snprintf(
+         output, sizeof(output),
+-        "!%08lx POSITION %s valid:%u\nlat:%.7f lon:%.7f\nLoRa_cfg:%s ch:%u p:%lubits interval_cfg:%lus smart:%u\n"
++        "!%08lx POSITION %s valid:%u\nlat:%.7f lon:%.7f\nLoRa_cfg:%s ch:%u "
++        "p:%lubits interval_cfg:%lus smart:%u\n"
+         "MQTT_cfg:%s uplink:%u map:%u",
+         (unsigned long)nodeDB->getNodeNum(), config.position.fixed_position ? "FIXED" : "LIVE", unsigned(valid),
+         position.latitude_i / 1e7, position.longitude_i / 1e7, config.lora.tx_enabled && sharing ? "ON" : "OFF",
+@@ -1221,7 +1481,8 @@ void LegionControlModule::listChannels(uint8_t channel)
+         const char *name = channels.getName(i);
+         if (!name || !*name)
+             continue;
+-        const int length = std::snprintf(output + used, sizeof(output) - used, "%s%u:%s", first ? " " : ", ", unsigned(i + 1), name);
++        const int length =
++            std::snprintf(output + used, sizeof(output) - used, "%s%u:%s", first ? " " : ", ", unsigned(i + 1), name);
+         if (length < 0 || size_t(length) >= sizeof(output) - used) {
+             reply(channel, "Channel list exceeds message limit");
+             return;
+@@ -1547,9 +1808,11 @@ void LegionControlModule::pollTrace(uint32_t now)
+ 
+ int32_t LegionControlModule::runOnce()
+ {
++    LEGION_PROFILE_SCOPE(Control);
+     const uint32_t now = Time::getMillis();
+     const uint64_t uptime = Time::getMillisMonotonic();
+-    positionNotice.observe(now, config.position.fixed_position && !nodeDB->hasValidPosition(nodeDB->getMeshNode(nodeDB->getNodeNum())));
++    positionNotice.observe(now, config.position.fixed_position &&
++                                    !nodeDB->hasValidPosition(nodeDB->getMeshNode(nodeDB->getNodeNum())));
+     cutDaily(uptime);
+     pollTrace(now);
+ #if RAK3401_LEGION_TRAFFIC
+@@ -1566,8 +1829,17 @@ int32_t LegionControlModule::runOnce()
+ #endif
+     Pending command;
+     bool executeCommand = false;
++    // Drop expired captures promptly so millis rollover cannot revive old private
++    // results.
++    for (auto *report : {&zeroHopReport, &ignoreReport})
++        if (report->valid && Throttle::hasElapsed(report->createdAt, legion::CONTROL_SNAPSHOT_MS))
++            report->valid = false;
++    for (auto *report : {static_cast<ObservationReport *>(&relayReport), static_cast<ObservationReport *>(&watchReport)})
++        if (report->valid && Throttle::hasElapsed(report->createdAt, legion::CONTROL_SNAPSHOT_MS))
++            report->valid = false;
+     {
+         concurrency::LockGuard guard(&stateLock);
++        advanceObservations();
+         if (requests.ready(now)) {
+             command = pending;
+             pending = {};
+diff --git a/src/modules/LegionControlModule.h b/src/modules/LegionControlModule.h
+index cfb653e..a1095af 100644
+--- a/src/modules/LegionControlModule.h
++++ b/src/modules/LegionControlModule.h
+@@ -8,6 +8,7 @@
+ #endif
+ #include "LegionControlPolicy.h"
+ #include "LegionDailyPolicy.h"
++#include "LegionObservationPolicy.h"
+ #if RAK3401_LEGION_TRAFFIC
+ #include "LegionTraffic.h"
+ #endif
+@@ -57,10 +58,31 @@ class LegionControlModule : public SinglePortModule, private concurrency::OSThre
+     };
+     struct Report {
+         legion::ControlDirectory directory;
++        Channel control;
++        uint32_t from = 0, createdAt = 0, generation = 0, capturedSec = 0;
++        uint16_t slot = 0;
++        bool valid = false, recent = false;
++    };
++    struct ObservationReport {
+         Channel control;
+         uint32_t from = 0, createdAt = 0, generation = 0;
++        uint16_t slot = 0;
+         bool valid = false;
+     };
++    struct RelayReport : ObservationReport {
++        legion::RelayObservationCapture capture;
++    } relayReport;
++    struct WatchReport : ObservationReport {
++        legion::WatchObservationStats stats;
++        uint32_t revision = 0, capturedSec = 0;
++        uint16_t token = 0;
++    } watchReport;
++    bool observationLive(const ObservationReport &report, const Pending &command) const;
++    void bindObservation(ObservationReport &report, const Pending &command, uint32_t now);
++    void advanceObservations(); // stateLock held; excludes temporary radio profiles
++    void queryHops(uint8_t channel);
++    void queryRelays(const Pending &command, uint32_t now);
++    void watch(const Pending &command, uint32_t now);
+     enum class TracePhase : uint8_t { Waiting, Routes, Error };
+     struct Trace {
+         Channel control, destination, primary;
+@@ -148,6 +170,8 @@ class LegionControlModule : public SinglePortModule, private concurrency::OSThre
+     concurrency::Lock stateLock;
+     legion::ControlGate requests;
+     legion::DirectLinkWitness directLinks;
++    legion::RfObservationState observations;
++    uint32_t zeroHopTimes[legion::CONTROL_DIRECTORY_MAX]{};
+     Pending pending;
+     Report zeroHopReport, ignoreReport;
+     uint16_t nextReport = 0;
+diff --git a/src/modules/LegionControlPolicy.h b/src/modules/LegionControlPolicy.h
+index 37e37bb..3ae5a1e 100644
+--- a/src/modules/LegionControlPolicy.h
++++ b/src/modules/LegionControlPolicy.h
+@@ -49,6 +49,10 @@ enum class ControlCommand : uint8_t {
+     Drakarys,
+     Reboot,
+     ZeroHop,
++    HopStats,
++    Relays,
++    Watch,
++    System,
+     Ignore,
+     Unignore,
+     IgnoreList,
+@@ -76,12 +80,14 @@ struct ControlRequest {
+     uint16_t page = 1;
+     uint8_t apcAction = 0;
+     uint8_t guardAction = 0;
++    uint8_t watchAction = 0;
+     uint8_t keySize = 0;
+     uint8_t key[32]{};
+     char channel[12]{};
+     char text[CONTROL_TEXT_MAX + 1]{};
+     bool valid = false;
+     bool permanent = false;
++    bool recent = false;
+     char targetName[5]{};
+ 
+     bool sendsChannelText() const { return command == ControlCommand::Message || command == ControlCommand::Drakarys; }
+@@ -238,7 +244,23 @@ class ControlParser
+             return validPeer(request.target);
+         return name(request.targetName, sizeof(request.targetName)) && request.targetName[0] != '!';
+     }
+-    bool page(uint16_t &value)
++    bool page(uint16_t &value) { return pageNumber(value) && end(); }
++    bool directoryOptions(ControlRequest &request)
++    {
++        if (token("recent")) {
++            request.recent = true;
++            return end();
++        }
++        if (token("snr"))
++            return end();
++        if (!pageNumber(request.page))
++            return false;
++        request.recent = token("recent");
++        if (!request.recent)
++            token("snr");
++        return end();
++    }
++    bool pageNumber(uint16_t &value)
+     {
+         spaces();
+         if (!size)
+@@ -250,7 +272,7 @@ class ControlParser
+             value = value * 10 + (*data++ - '0');
+             --size;
+         }
+-        return value && end();
++        return value && (!size || commandSpace(*data));
+     }
+     bool name(char *name, size_t capacity)
+     {
+@@ -326,6 +348,26 @@ inline ControlRequest parseControl(const uint8_t *data, size_t size, uint32_t ow
+     if (!data || !ownNode || size > 233)
+         return result;
+     ControlParser parser(data, size);
++    if (parser.token("/watch")) {
++        result.command = ControlCommand::Watch;
++        if (parser.token("add"))
++            result.watchAction = 1;
++        else if (parser.token("del"))
++            result.watchAction = 2;
++        else if (parser.token("list"))
++            result.watchAction = 3;
++        else if (parser.token("stats"))
++            result.watchAction = 4;
++        else if (parser.token("reset"))
++            result.watchAction = 5;
++        if (!parser.executor(result.node, ownNode, ownShortName)) {
++            result.command = ControlCommand::None;
++            return result;
++        }
++        result.valid = result.watchAction && (result.watchAction == 3 || (parser.peer(result) && result.target != ownNode)) &&
++                       (result.watchAction == 4 ? parser.page(result.page) && result.page <= 4 : parser.end());
++        return result;
++    }
+ #if RAK3401_LEGION_APC
+     if (parser.token("/apc")) {
+         result.command = ControlCommand::Apc;
+@@ -365,9 +407,7 @@ inline ControlRequest parseControl(const uint8_t *data, size_t size, uint32_t ow
+             return result;
+         }
+         result.valid =
+-            result.guardAction &&
+-            (result.guardAction != 5 || (parser.peer(result) && result.target != ownNode)) &&
+-            parser.end();
++            result.guardAction && (result.guardAction != 5 || (parser.peer(result) && result.target != ownNode)) && parser.end();
+         return result;
+     }
+ #endif
+@@ -377,11 +417,17 @@ inline ControlRequest parseControl(const uint8_t *data, size_t size, uint32_t ow
+         result.command = ControlCommand::Reboot;
+     else if (parser.token("/zerohop"))
+         result.command = ControlCommand::ZeroHop;
++    else if (parser.token("/hopstats"))
++        result.command = ControlCommand::HopStats;
++    else if (parser.token("/relays"))
++        result.command = ControlCommand::Relays;
+     else if (parser.token("/trace"))
+         result.command = ControlCommand::Trace;
+ #if RAK3401_LEGION_BOOT
+     else if (parser.token("/boot"))
+         result.command = ControlCommand::Boot;
++    else if (parser.token("/sys"))
++        result.command = ControlCommand::System;
+ #endif
+ #if RAK3401_LEGION_COMPONENTS
+     else if (parser.token("/components"))
+@@ -425,8 +471,12 @@ inline ControlRequest parseControl(const uint8_t *data, size_t size, uint32_t ow
+     }
+     if (result.sendsChannelText())
+         result.valid = parser.message(result);
+-    else if (result.command == ControlCommand::ZeroHop || result.command == ControlCommand::IgnoreList ||
+-             result.command == ControlCommand::SpamList || result.command == ControlCommand::IgnoreNameList)
++    else if (result.command == ControlCommand::ZeroHop)
++        result.valid = parser.directoryOptions(result);
++    else if (result.command == ControlCommand::Relays)
++        result.valid = parser.page(result.page) && result.page <= 8;
++    else if (result.command == ControlCommand::IgnoreList || result.command == ControlCommand::SpamList ||
++             result.command == ControlCommand::IgnoreNameList)
+         result.valid = parser.page(result.page);
+     else if (result.command == ControlCommand::IgnoreName || result.command == ControlCommand::UnignoreName)
+         result.valid = parser.name(result.text, IGNORE_NAME_BYTES) && parser.end();
+@@ -488,36 +538,45 @@ class ControlGate
+ class DirectLinkWitness
+ {
+   public:
+-    void observe(uint32_t node, uint32_t generation, bool direct)
++    void observe(uint32_t node, uint32_t generation, bool direct, uint32_t seenSec = 0, float snr = 0)
+     {
++        const Entry fresh{
++            node, generation, seenSec,
++            static_cast<int16_t>(direct && std::isfinite(snr) && snr >= -128 && snr <= 127 ? std::lround(snr * 4) : 0)};
+         for (auto &entry : entries)
+             if (entry.node == node) {
+-                entry = direct ? Entry{node, generation} : Entry{};
++                entry = direct ? fresh : Entry{};
+                 return;
+             }
+         if (!direct)
+             return;
+         for (auto &entry : entries)
+             if (!entry.node) {
+-                entry = {node, generation};
++                entry = fresh;
+                 return;
+             }
+-        entries[next] = {node, generation};
++        entries[next] = fresh;
+         next = (next + 1) % CONTROL_DIRECTORY_MAX;
+         incomplete = true;
+     }
+-    bool qualifies(uint32_t node, uint32_t generation) const
++    bool qualifies(uint32_t node, uint32_t generation, uint32_t *seenSec = nullptr, int16_t *snrQ4 = nullptr) const
+     {
+         for (const auto &entry : entries)
+-            if (entry.node == node && entry.generation == generation)
++            if (entry.node == node && entry.generation == generation) {
++                if (seenSec)
++                    *seenSec = entry.seenSec;
++                if (snrQ4)
++                    *snrQ4 = entry.snrQ4;
+                 return true;
++            }
+         return false;
+     }
+     bool overflowed() const { return incomplete; }
+ 
+   private:
+     struct Entry {
+-        uint32_t node = 0, generation = 0;
++        uint32_t node = 0, generation = 0, seenSec = 0;
++        int16_t snrQ4 = 0;
+     };
+     Entry entries[CONTROL_DIRECTORY_MAX]{};
+     size_t next = 0;
+@@ -533,15 +592,17 @@ struct DirectoryRow {
+ class ControlDirectory
+ {
+   public:
+-    void clear(bool snr, uint16_t token)
++    void clear(bool snr, uint16_t token, uint32_t *seenTimes = nullptr, bool recent = false)
+     {
+         count = 0;
+         pages = 1;
+         incomplete = false;
+         withSnr = snr;
+         this->token = token;
++        this->seenTimes = seenTimes;
++        this->recent = recent;
+     }
+-    void add(uint32_t node, const char *name, float snr = 0)
++    void add(uint32_t node, const char *name, float snr = 0, uint32_t seenSec = 0)
+     {
+         for (size_t i = 0; i < count; ++i)
+             if (rows[i].node == node)
+@@ -550,6 +611,8 @@ class ControlDirectory
+             incomplete = true;
+             return;
+         }
++        if (seenTimes)
++            seenTimes[count] = seenSec;
+         auto &row = rows[count++];
+         row = {};
+         row.node = node;
+@@ -563,16 +626,32 @@ class ControlDirectory
+     }
+     void finish()
+     {
+-        std::sort(rows, rows + count, [this](const DirectoryRow &a, const DirectoryRow &b) {
+-            return withSnr && a.snrQ4 != b.snrQ4 ? a.snrQ4 > b.snrQ4 : a.node < b.node;
+-        });
++        // Cold, bounded reports; keep timestamps and rows together without heap
++        // allocation.
++        for (size_t i = 1; i < count; ++i) {
++            const auto row = rows[i];
++            const uint32_t seen = seenTimes ? seenTimes[i] : 0;
++            size_t j = i;
++            while (j && (recent && seenTimes && seen != seenTimes[j - 1]
++                             ? static_cast<int32_t>(seen - seenTimes[j - 1]) > 0
++                             : (withSnr && !recent && row.snrQ4 != rows[j - 1].snrQ4 ? row.snrQ4 > rows[j - 1].snrQ4
++                                                                                     : row.node < rows[j - 1].node))) {
++                rows[j] = rows[j - 1];
++                if (seenTimes)
++                    seenTimes[j] = seenTimes[j - 1];
++                --j;
++            }
++            rows[j] = row;
++            if (seenTimes)
++                seenTimes[j] = seen;
++        }
+         pages = 1;
+         starts[0] = 0;
+         size_t bytes = 0, lines = 0;
+         for (size_t i = 0; i < count; ++i) {
+-            char line[40];
+-            const auto length = formatRow(line, sizeof(line), rows[i]);
+-            if (lines == 5 || bytes + length + 1 > CONTROL_TEXT_MAX - 84) {
++            char line[64];
++            const auto length = formatRow(line, sizeof(line), rows[i], UINT32_MAX);
++            if (lines == 5 || bytes + length + 1 > CONTROL_TEXT_MAX - 96) {
+                 starts[pages++] = i;
+                 bytes = 0;
+                 lines = 0;
+@@ -582,23 +661,24 @@ class ControlDirectory
+         }
+         starts[pages] = count;
+     }
+-    bool format(char *output, size_t size, uint32_t ownNode, uint16_t page) const
++    bool format(char *output, size_t size, uint32_t ownNode, uint16_t page, uint32_t nowSec = 0) const
+     {
+         if (!page || page > pages || size < CONTROL_TEXT_MAX + 1)
+             return false;
+         const char *kind = withSnr ? "ZH" : "IG";
+         int used = std::snprintf(output, size, "!%08lx %s#%04x %u/%u n:%u%s%s", (unsigned long)ownNode, kind, token, page, pages,
+-                                 count, incomplete ? "+ partial" : "", withSnr ? " SNR" : "");
++                                 count, incomplete ? "+ partial" : "", withSnr ? (recent ? " RECENT" : " SNR") : "");
+         if (!count)
+             used +=
+                 std::snprintf(output + used, size - used, "\n%s", withSnr ? "No direct RF nodes this boot" : "No ignored nodes");
+         for (size_t i = starts[page - 1]; i < starts[page]; ++i) {
+             output[used++] = '\n';
+-            used += formatRow(output + used, size - used, rows[i]);
++            used += formatRow(output + used, size - used, rows[i], seenTimes ? nowSec - seenTimes[i] : 0);
+         }
+         if (page < pages) {
+             if (withSnr)
+-                used += std::snprintf(output + used, size - used, "\nNext: /zerohop !%08lx %u", (unsigned long)ownNode, page + 1);
++                used += std::snprintf(output + used, size - used, "\nNext: /zerohop !%08lx %u%s", (unsigned long)ownNode,
++                                      page + 1, recent ? " recent" : "");
+             else
+                 used +=
+                     std::snprintf(output + used, size - used, "\nNext: /ignorelist !%08lx %u", (unsigned long)ownNode, page + 1);
+@@ -608,17 +688,22 @@ class ControlDirectory
+     void markIncomplete() { incomplete = true; }
+ 
+   private:
+-    int formatRow(char *output, size_t size, const DirectoryRow &row) const
++    int formatRow(char *output, size_t size, const DirectoryRow &row, uint32_t age) const
+     {
+         if (!withSnr)
+             return std::snprintf(output, size, "!%08lx%s%s", (unsigned long)row.node, row.name[0] ? " " : "", row.name);
+         const int value = row.snrQ4 < 0 ? -row.snrQ4 : row.snrQ4;
+-        return std::snprintf(output, size, "!%08lx %s %c%d.%02ddB", (unsigned long)row.node, row.name[0] ? row.name : "?",
+-                             row.snrQ4 < 0 ? '-' : '+', value / 4, (value % 4) * 25);
++        int used = std::snprintf(output, size, "!%08lx %s %c%d.%02ddB", (unsigned long)row.node, row.name[0] ? row.name : "?",
++                                 row.snrQ4 < 0 ? '-' : '+', value / 4, (value % 4) * 25);
++        if (seenTimes && used > 0 && static_cast<size_t>(used) < size)
++            used += std::snprintf(output + used, size - used, " age:%lus", (unsigned long)age);
++        return used;
+     }
+     DirectoryRow rows[CONTROL_DIRECTORY_MAX]{};
+     uint16_t starts[CONTROL_DIRECTORY_MAX + 1]{};
+     uint16_t count = 0, pages = 1, token = 0;
+     bool withSnr = false, incomplete = false;
++    uint32_t *seenTimes = nullptr;
++    bool recent = false;
+ };
+ } // namespace legion
+diff --git a/src/modules/LegionObservationPolicy.h b/src/modules/LegionObservationPolicy.h
+new file mode 100644
+index 0000000..decb86b
+--- /dev/null
++++ b/src/modules/LegionObservationPolicy.h
+@@ -0,0 +1,329 @@
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++
++namespace legion
++{
++constexpr size_t WATCH_CAPACITY = 4;
++constexpr size_t RELAY_REPORT_MAX = 16;
++constexpr uint16_t WATCH_REPORT_PAGES = 4;
++
++inline void observationAdd(uint32_t &value, uint32_t amount, bool &saturated)
++{
++    if (amount > UINT32_MAX - value) {
++        value = UINT32_MAX;
++        saturated = true;
++    } else
++        value += amount;
++}
++
++template <typename... Args> bool observationAppend(char *out, size_t size, size_t &used, const char *format, Args... args)
++{
++    if (used >= size)
++        return false;
++    const int written = std::snprintf(out + used, size - used, format, args...);
++    if (written < 0 || static_cast<size_t>(written) >= size - used)
++        return false;
++    used += written;
++    return true;
++}
++
++struct HopObservationCounters {
++    uint32_t startedSec = 0, total = 0;
++    uint32_t hops[9]{};
++    bool saturated = false;
++
++    bool format(char *out, size_t size, uint32_t own, uint32_t nowSec) const
++    {
++        const int n =
++            std::snprintf(out, size,
++                          "!%08lx HOPS %lus RX:%lu%s\n0:%lu 1:%lu 2:%lu 3:%lu 4:%lu 5:%lu 6:%lu "
++                          "7:%lu ?:%lu",
++                          (unsigned long)own, (unsigned long)(nowSec - startedSec), (unsigned long)total, saturated ? " cap" : "",
++                          (unsigned long)hops[0], (unsigned long)hops[1], (unsigned long)hops[2], (unsigned long)hops[3],
++                          (unsigned long)hops[4], (unsigned long)hops[5], (unsigned long)hops[6], (unsigned long)hops[7],
++                          (unsigned long)hops[8]);
++        return n > 0 && static_cast<size_t>(n) < size && n <= 199;
++    }
++};
++
++struct RfObservationCounters : HopObservationCounters {
++    uint32_t relays[256]{};
++    void observe(int8_t hop, uint8_t relay)
++    {
++        observationAdd(total, 1, saturated);
++        observationAdd(hops[hop >= 0 && hop <= 7 ? hop : 8], 1, saturated);
++        if (hop > 0 && hop <= 7)
++            observationAdd(relays[relay], 1, saturated);
++    }
++};
++
++struct RelayObservationRow {
++    uint32_t count = 0;
++    uint8_t relay = 0;
++    char name[5]{};
++    bool ambiguous = false;
++};
++
++struct RelayObservationCapture {
++    RelayObservationRow rows[RELAY_REPORT_MAX]{};
++    uint32_t total = 0, direct = 0, unknownHops = 0, unknownRelay = 0, other = 0, spanSec = 0;
++    uint16_t token = 0;
++    uint8_t count = 0;
++    bool saturated = false;
++
++    void capture(const RfObservationCounters &source, uint16_t captureToken, uint32_t nowSec)
++    {
++        *this = {};
++        token = captureToken;
++        total = source.total;
++        direct = source.hops[0];
++        unknownHops = source.hops[8];
++        unknownRelay = source.relays[0];
++        spanSec = nowSec - source.startedSec;
++        saturated = source.saturated;
++        uint64_t all = 0, selected = 0;
++        for (size_t byte = 1; byte < 256; ++byte) {
++            const uint32_t n = source.relays[byte];
++            all += n;
++            if (!n)
++                continue;
++            size_t pos = 0;
++            while (pos < count && (rows[pos].count > n || (rows[pos].count == n && rows[pos].relay < byte)))
++                ++pos;
++            if (pos == RELAY_REPORT_MAX)
++                continue;
++            for (size_t i = std::min(size_t(count), RELAY_REPORT_MAX - 1); i > pos; --i)
++                rows[i] = rows[i - 1];
++            rows[pos] = {};
++            rows[pos].relay = static_cast<uint8_t>(byte);
++            rows[pos].count = n;
++            if (count < RELAY_REPORT_MAX)
++                ++count;
++        }
++        for (size_t i = 0; i < count; ++i)
++            selected += rows[i].count;
++        if (all - selected > UINT32_MAX) {
++            other = UINT32_MAX;
++            saturated = true;
++        } else
++            other = static_cast<uint32_t>(all - selected);
++    }
++    uint16_t pages() const { return std::max(uint16_t(1), uint16_t((count + 1) / 2)); }
++    bool format(char *out, size_t size, uint32_t own, uint16_t page) const
++    {
++        if (!page || page > pages())
++            return false;
++        size_t used = 0;
++        if (!observationAppend(out, size, used, "!%08lx RL#%04x %u/%u %lus%s\nRX:%lu D:%lu H?:%lu R?:%lu O:%lu",
++                               (unsigned long)own, token, page, pages(), (unsigned long)spanSec, saturated ? " cap" : "",
++                               (unsigned long)total, (unsigned long)direct, (unsigned long)unknownHops,
++                               (unsigned long)unknownRelay, (unsigned long)other))
++            return false;
++        if (!count && !observationAppend(out, size, used, "\nNo known relays"))
++            return false;
++        for (size_t i = (page - 1) * 2; i < std::min(size_t(count), size_t(page) * 2); ++i) {
++            const auto &row = rows[i];
++            if (!observationAppend(out, size, used, "\n0x%02x %s %lu", row.relay,
++                                   row.ambiguous ? "ambiguous" : (row.name[0] ? row.name : "?"), (unsigned long)row.count))
++                return false;
++        }
++        if (page < pages() && !observationAppend(out, size, used, "\nNext: /relays !%08lx %u", (unsigned long)own, page + 1))
++            return false;
++        return used <= 199;
++    }
++};
++
++struct WatchObservationStats {
++    uint32_t node = 0, startedSec = 0, packets = 0, bytes = 0, directSamples = 0, decoded = 0;
++    uint32_t lastSeenSec = 0, minInterval = UINT32_MAX, maxInterval = 0;
++    uint32_t hops[9]{}, ports[8]{};
++    float meanRssi = 0, meanSnr = 0, m2Rssi = 0, m2Snr = 0;
++    int16_t minRssi = INT16_MAX, maxRssi = INT16_MIN, minSnrQ4 = INT16_MAX, maxSnrQ4 = INT16_MIN;
++    uint8_t lastRelay = 0;
++    int8_t lastHops = -1;
++    bool heard = false, saturated = false;
++
++    void reset(uint32_t nowSec)
++    {
++        const uint32_t id = node;
++        *this = {};
++        node = id;
++        startedSec = nowSec;
++    }
++    void observe(uint32_t nowSec, uint32_t payloadBytes, int8_t hop, uint8_t relay)
++    {
++        observationAdd(packets, 1, saturated);
++        observationAdd(bytes, payloadBytes, saturated);
++        observationAdd(hops[hop >= 0 && hop <= 7 ? hop : 8], 1, saturated);
++        if (heard) {
++            const uint32_t interval = nowSec - lastSeenSec;
++            minInterval = std::min(minInterval, interval);
++            maxInterval = std::max(maxInterval, interval);
++        }
++        heard = true;
++        lastSeenSec = nowSec;
++        lastHops = hop >= 0 && hop <= 7 ? hop : -1;
++        lastRelay = lastHops > 0 ? relay : 0;
++    }
++    void observeDecoded(uint8_t port)
++    {
++        observationAdd(decoded, 1, saturated);
++        observationAdd(ports[std::min(port, uint8_t(7))], 1, saturated);
++    }
++    void observeSignal(int32_t rssi, float snr)
++    {
++        if (!std::isfinite(snr) || snr < -128 || snr > 127 || rssi < -200 || rssi > 100)
++            return;
++        if (directSamples == UINT32_MAX) {
++            saturated = true;
++            return;
++        }
++        ++directSamples;
++        const float deltaRssi = rssi - meanRssi, deltaSnr = snr - meanSnr;
++        meanRssi += deltaRssi / directSamples;
++        meanSnr += deltaSnr / directSamples;
++        m2Rssi += deltaRssi * (rssi - meanRssi);
++        m2Snr += deltaSnr * (snr - meanSnr);
++        minRssi = std::min(minRssi, static_cast<int16_t>(rssi));
++        maxRssi = std::max(maxRssi, static_cast<int16_t>(rssi));
++        const int16_t q4 = static_cast<int16_t>(std::lround(snr * 4));
++        minSnrQ4 = std::min(minSnrQ4, q4);
++        maxSnrQ4 = std::max(maxSnrQ4, q4);
++    }
++    bool format(char *out, size_t size, uint32_t own, uint16_t token, uint16_t page, uint32_t nowSec) const
++    {
++        if (!page || page > WATCH_REPORT_PAGES)
++            return false;
++        size_t used = 0;
++        if (!observationAppend(out, size, used, "!%08lx W#%04x %u/%u !%08lx%s\n", (unsigned long)own, token, page,
++                               WATCH_REPORT_PAGES, (unsigned long)node, saturated ? " cap" : ""))
++            return false;
++        if (page == 1) {
++            char age[12] = "NA", low[12] = "NA", high[12] = "NA";
++            if (heard)
++                std::snprintf(age, sizeof(age), "%lu", (unsigned long)(nowSec - lastSeenSec));
++            if (minInterval != UINT32_MAX) {
++                std::snprintf(low, sizeof(low), "%lu", (unsigned long)minInterval);
++                std::snprintf(high, sizeof(high), "%lu", (unsigned long)maxInterval);
++            }
++            if (!observationAppend(out, size, used, "span:%lus RF:%lu bytes:%lu\nsigN:%lu dec:%lu age:%ss\nI:%s..%ss",
++                                   (unsigned long)(nowSec - startedSec), (unsigned long)packets, (unsigned long)bytes,
++                                   (unsigned long)directSamples, (unsigned long)decoded, age, low, high))
++                return false;
++        } else if (page == 2) {
++            if (!directSamples) {
++                if (!observationAppend(out, size, used, "No confirmed direct signal samples"))
++                    return false;
++            } else {
++                const float divisor = directSamples > 1 ? directSamples - 1 : 1;
++                if (!observationAppend(out, size, used,
++                                       "Direct n:%lu\nR:%.1f min:%d max:%d sd:%.1f\nS:%.2f min:%.2f "
++                                       "max:%.2f sd:%.2f",
++                                       (unsigned long)directSamples, double(meanRssi), int(minRssi), int(maxRssi),
++                                       double(std::sqrt(std::max(0.0f, m2Rssi / divisor))), double(meanSnr),
++                                       double(minSnrQ4 / 4.0f), double(maxSnrQ4 / 4.0f),
++                                       double(std::sqrt(std::max(0.0f, m2Snr / divisor)))))
++                    return false;
++            }
++        } else if (page == 3) {
++            if (!observationAppend(out, size, used, "0:%lu 1:%lu 2:%lu 3:%lu 4:%lu 5:%lu 6:%lu 7:%lu ?:%lu",
++                                   (unsigned long)hops[0], (unsigned long)hops[1], (unsigned long)hops[2], (unsigned long)hops[3],
++                                   (unsigned long)hops[4], (unsigned long)hops[5], (unsigned long)hops[6], (unsigned long)hops[7],
++                                   (unsigned long)hops[8]))
++                return false;
++        } else if (!observationAppend(out, size, used,
++                                      "Decoded n:%lu\nNI:%lu PO:%lu TE:%lu TX:%lu AD:%lu RT:%lu "
++                                      "TR:%lu OT:%lu\nLast H:%d R:0x%02x",
++                                      (unsigned long)decoded, (unsigned long)ports[0], (unsigned long)ports[1],
++                                      (unsigned long)ports[2], (unsigned long)ports[3], (unsigned long)ports[4],
++                                      (unsigned long)ports[5], (unsigned long)ports[6], (unsigned long)ports[7], int(lastHops),
++                                      lastRelay))
++            return false;
++        if (page < WATCH_REPORT_PAGES && !observationAppend(out, size, used, "\nNext: /watch stats !%08lx !%08lx %u",
++                                                            (unsigned long)own, (unsigned long)node, page + 1))
++            return false;
++        return used <= 199;
++    }
++};
++
++class RfObservationState
++{
++  public:
++    RfObservationCounters counters;
++    WatchObservationStats targets[WATCH_CAPACITY]{};
++
++    bool advance(uint32_t generation, uint32_t nowSec, uint16_t slot = 0)
++    {
++        if (initialized && generation == currentGeneration && slot == currentSlot)
++            return false;
++        initialized = true;
++        currentGeneration = generation;
++        currentSlot = slot;
++        counters = {};
++        counters.startedSec = nowSec;
++        for (auto &entry : targets)
++            entry.reset(nowSec);
++        ++revision;
++        return true;
++    }
++    WatchObservationStats *find(uint32_t node)
++    {
++        for (auto &entry : targets)
++            if (entry.node == node && node)
++                return &entry;
++        return nullptr;
++    }
++    bool add(uint32_t node, uint32_t nowSec)
++    {
++        if (node < 4 || node == UINT32_MAX)
++            return false;
++        if (find(node))
++            return true;
++        for (auto &entry : targets)
++            if (!entry.node) {
++                entry.node = node;
++                entry.reset(nowSec);
++                ++revision;
++                return true;
++            }
++        return false;
++    }
++    bool remove(uint32_t node)
++    {
++        auto *entry = find(node);
++        if (!entry)
++            return false;
++        *entry = {};
++        ++revision;
++        return true;
++    }
++    bool reset(uint32_t node, uint32_t nowSec)
++    {
++        auto *entry = find(node);
++        if (!entry)
++            return false;
++        entry->reset(nowSec);
++        ++revision;
++        return true;
++    }
++    void observe(uint32_t node, uint32_t bytes, int8_t hops, uint8_t relay, uint32_t nowSec)
++    {
++        counters.observe(hops, relay);
++        if (auto *entry = find(node))
++            entry->observe(nowSec, bytes, hops, relay);
++    }
++    uint32_t stateRevision() const { return revision; }
++
++  private:
++    uint32_t currentGeneration = 0, revision = 0;
++    uint16_t currentSlot = 0;
++    bool initialized = false;
++};
++static_assert(sizeof(RfObservationState) + sizeof(RelayObservationCapture) + sizeof(WatchObservationStats) <= 2304,
++              "Legion RF observation state exceeds its RAM budget");
++} // namespace legion
+diff --git a/src/modules/LegionProfiler.cpp b/src/modules/LegionProfiler.cpp
+new file mode 100644
+index 0000000..1f08f1c
+--- /dev/null
++++ b/src/modules/LegionProfiler.cpp
+@@ -0,0 +1,57 @@
++#include "LegionProfiler.h"
++#include "configuration.h"
++#if LEGION_DEVELOPER_PROFILE
++#include "DebugConfiguration.h"
++#include <atomic>
++#include <cstddef>
++namespace legion
++{
++namespace
++{
++struct Measurement {
++    std::atomic<uint32_t> count{0}, total{0}, maximum{0};
++    std::atomic<bool> capped{false};
++} measurements[static_cast<size_t>(ProfileStage::Count)];
++void add(std::atomic<uint32_t> &value, uint32_t amount, std::atomic<bool> &capped)
++{
++    auto old = value.load();
++    for (;;) {
++        const bool overflow = amount > UINT32_MAX - old;
++        if (value.compare_exchange_weak(old, overflow ? UINT32_MAX : old + amount)) {
++            if (overflow)
++                capped.store(true);
++            return;
++        }
++    }
++}
++} // namespace
++void profileRecord(ProfileStage stage, uint64_t elapsedUs)
++{
++    auto &m = measurements[static_cast<size_t>(stage)];
++    const uint32_t elapsed = elapsedUs > UINT32_MAX ? UINT32_MAX : elapsedUs;
++    if (elapsedUs > UINT32_MAX)
++        m.capped.store(true);
++    add(m.count, 1, m.capped);
++    add(m.total, elapsed, m.capped);
++    auto old = m.maximum.load();
++    while (old < elapsed && !m.maximum.compare_exchange_weak(old, elapsed)) {
++    }
++}
++void profilePoll()
++{
++    static uint32_t last = 0;
++    const auto now = Time::getMillis();
++    if (uint32_t(now - last) < 60000)
++        return;
++    last = now;
++    static const char *names[] = {"api", "control", "rf", "crypto"};
++    for (size_t i = 0; i < static_cast<size_t>(ProfileStage::Count); ++i) {
++        auto &m = measurements[i];
++        const auto count = m.count.load();
++        if (count)
++            LOG_INFO("Legion profile %s n:%lu mean:%lu max:%lu us%s", names[i], (unsigned long)count,
++                     (unsigned long)(m.total.load() / count), (unsigned long)m.maximum.load(), m.capped.load() ? " capped" : "");
++    }
++}
++} // namespace legion
++#endif
+diff --git a/src/modules/LegionProfiler.h b/src/modules/LegionProfiler.h
+new file mode 100644
+index 0000000..733c9e7
+--- /dev/null
++++ b/src/modules/LegionProfiler.h
+@@ -0,0 +1,20 @@
++#pragma once
++#if LEGION_DEVELOPER_PROFILE
++#include "UptimeClock.h"
++#include <cstdint>
++namespace legion
++{
++enum class ProfileStage : uint8_t { Api, Control, Rf, Crypto, Count };
++void profileRecord(ProfileStage stage, uint64_t elapsedUs);
++void profilePoll();
++struct ProfileScope {
++    ProfileStage stage;
++    uint64_t started = Time::getMicrosMonotonic();
++    explicit ProfileScope(ProfileStage stage) : stage(stage) {}
++    ~ProfileScope() { profileRecord(stage, Time::getMicrosMonotonic() - started); }
++};
++} // namespace legion
++#define LEGION_PROFILE_SCOPE(stage) legion::ProfileScope legionProfileScope(legion::ProfileStage::stage)
++#else
++#define LEGION_PROFILE_SCOPE(stage) ((void)0)
++#endif
+diff --git a/src/platform/nrf52/LegionBoot.cpp b/src/platform/nrf52/LegionBoot.cpp
+index 3d96f5f..002b546 100644
+--- a/src/platform/nrf52/LegionBoot.cpp
++++ b/src/platform/nrf52/LegionBoot.cpp
+@@ -122,6 +122,8 @@ LegionBootSnapshot legionBootSnapshot()
+                      // threads start.
+ }
+ 
++const char *legionBootResetName(uint32_t reset) { return resetName(reset); }
++
+ bool legionBootFormat(char *output, size_t size, uint32_t node)
+ {
+     if (!output || !size)
+diff --git a/src/platform/nrf52/LegionBoot.h b/src/platform/nrf52/LegionBoot.h
+index cab0de3..543fd6a 100644
+--- a/src/platform/nrf52/LegionBoot.h
++++ b/src/platform/nrf52/LegionBoot.h
+@@ -23,6 +23,7 @@ struct LegionBootSnapshot {
+     bool sampled = false, usb = false;
+ };
+ 
++const char *legionBootResetName(uint32_t reset);
+ void legionBootCapture();
+ void legionBootObserveVoltage(uint16_t batteryMv, uint16_t vddMv, bool usb);
+ bool legionBootRecordShutdown(LegionShutdown reason);
+diff --git a/src/platform/nrf52/LegionCrypto.cpp b/src/platform/nrf52/LegionCrypto.cpp
+index 90e88ec..9af417e 100644
+--- a/src/platform/nrf52/LegionCrypto.cpp
++++ b/src/platform/nrf52/LegionCrypto.cpp
+@@ -1,7 +1,11 @@
+ #include "LegionCrypto.h"
+ 
+ #if RAK3401_LEGION_CC310
++#include "modules/LegionProfiler.h"
++
++#include "UptimeClock.h"
+ #include "concurrency/Lock.h"
++#include "concurrency/OSThread.h"
+ #include <Adafruit_nRFCrypto.h>
+ #include <atomic>
+ #include <cstring>
+@@ -15,8 +19,12 @@ concurrency::Lock acceleratorLock;
+ std::atomic<TaskHandle_t> owner{nullptr};
+ unsigned depth = 0;
+ bool ready = false;
++bool wakeOnRelease = false;
++constexpr uint32_t WARM_MS = 100;
++uint32_t lastUse = 0;
+ uint8_t earlyOwner;
+ std::atomic<uint32_t> shaCount{0}, hmacCount{0}, fallbackCount{0};
++std::atomic<uint32_t> startCount{0}, reuseCount{0}, closeCount{0};
+ 
+ TaskHandle_t currentOwner()
+ {
+@@ -73,8 +81,20 @@ bool legionCc310Begin()
+         acceleratorLock.lock();
+         owner.store(self);
+     }
+-    if (depth++ == 0)
+-        ready = nRFCrypto.begin();
++    if (depth++ == 0) {
++        if (ready && uint32_t(Time::getMillis() - lastUse) >= WARM_MS) {
++            nRFCrypto.end();
++            ready = false;
++            ++closeCount;
++        }
++        if (ready)
++            ++reuseCount;
++        else {
++            ready = nRFCrypto.begin();
++            ++startCount;
++            wakeOnRelease = ready;
++        }
++    }
+     return ready;
+ }
+ 
+@@ -83,21 +103,48 @@ void legionCc310End()
+     if (owner.load() != currentOwner() || !depth)
+         return;
+     if (--depth == 0) {
+-        // Also resets the library's begun flag after a failed initialization.
+-        nRFCrypto.end();
+-        ready = false;
++        if (ready)
++            lastUse = Time::getMillis();
++        else {
++            // Reset the SDK's begun flag after a failed initialization.
++            nRFCrypto.end();
++            ++closeCount;
++        }
++        const bool wake = wakeOnRelease;
++        wakeOnRelease = false;
+         owner.store(nullptr);
+         acceleratorLock.unlock();
++        if (wake)
++            concurrency::mainDelay.interrupt();
++    }
++}
++
++uint32_t legionCc310IdlePoll()
++{
++    if (!acceleratorLock.lock(0))
++        return 1;
++    uint32_t delay = UINT32_MAX;
++    if (ready) {
++        const uint32_t elapsed = Time::getMillis() - lastUse;
++        if (elapsed >= WARM_MS) {
++            nRFCrypto.end();
++            ready = false;
++            ++closeCount;
++        } else
++            delay = WARM_MS - elapsed;
+     }
++    acceleratorLock.unlock();
++    return delay;
+ }
+ 
+ LegionCryptoStats legionCryptoStats()
+ {
+-    return {shaCount.load(), hmacCount.load(), fallbackCount.load()};
++    return {shaCount.load(), hmacCount.load(), fallbackCount.load(), startCount.load(), reuseCount.load(), closeCount.load()};
+ }
+ 
+ bool legionCc310Sha256(const uint8_t *data, size_t size, uint8_t *output)
+ {
++    LEGION_PROFILE_SCOPE(Crypto);
+     bool ok = false;
+     if (output && (data || !size)) {
+         Session session;
+@@ -124,6 +171,7 @@ bool legionCc310Sha256(const uint8_t *data, size_t size, uint8_t *output)
+ bool legionCc310Hmac(const uint8_t *key, const uint8_t *header, size_t headerSize, const uint8_t *data, size_t size,
+                      uint8_t *output)
+ {
++    LEGION_PROFILE_SCOPE(Crypto);
+     bool ok = false;
+     if (key && output && (header || !headerSize) && (data || !size)) {
+         Session session;
+diff --git a/src/platform/nrf52/LegionCrypto.h b/src/platform/nrf52/LegionCrypto.h
+index 7422f26..7378657 100644
+--- a/src/platform/nrf52/LegionCrypto.h
++++ b/src/platform/nrf52/LegionCrypto.h
+@@ -11,16 +11,23 @@
+ 
+ struct LegionCryptoStats {
+     uint32_t sha = 0, hmac = 0, fallback = 0;
++    uint32_t starts = 0, reuses = 0, closes = 0;
+ };
+ 
+-// Every begin, including a failed one, must be paired with end. Sessions nest on
+-// one task and serialize all CC310 users without nesting the caller's cryptLock.
++// Every begin, including a failed one, must be paired with end. Sessions nest
++// on one task and serialize all CC310 users without nesting the caller's
++// cryptLock.
+ bool legionCc310Begin();
+ void legionCc310End();
++// Poll from the main loop, then cap its sleep to the returned ms (UINT32_MAX
++// when idle). Never waits for an active session or shuts down an accelerator in
++// use.
++uint32_t legionCc310IdlePoll();
+ LegionCryptoStats legionCryptoStats();
+ 
+-// Output is committed only after all SDK calls succeed. Inputs may alias output,
+-// reside in flash or be unaligned; the SDK receives aligned RAM blocks only.
++// Output is committed only after all SDK calls succeed. Inputs may alias
++// output, reside in flash or be unaligned; the SDK receives aligned RAM blocks
++// only.
+ bool legionCc310Sha256(const uint8_t *data, size_t size, uint8_t *output);
+ bool legionCc310Hmac(const uint8_t *key, const uint8_t *header, size_t headerSize, const uint8_t *data, size_t size,
+                      uint8_t *output);
+diff --git a/src/platform/nrf52/LegionSystem.cpp b/src/platform/nrf52/LegionSystem.cpp
+new file mode 100644
+index 0000000..af43ef8
+--- /dev/null
++++ b/src/platform/nrf52/LegionSystem.cpp
+@@ -0,0 +1,34 @@
++#include "LegionSystem.h"
++#if RAK3401_LEGION_CONTROL && RAK3401_LEGION_BOOT
++#include "LegionBoot.h"
++#include "UptimeClock.h"
++#include "freertosinc.h"
++#include "memGet.h"
++#include <cstdio>
++#ifdef HAS_FREE_RTOS
++#include <task.h>
++#endif
++
++bool legionSystemFormat(char *output, size_t size, uint32_t node)
++{
++    const auto boot = legionBootSnapshot();
++    char minimum[12] = "NA", stack[12] = "NA";
++    const auto low = memGet.getMinFreeHeap();
++    if (low)
++        std::snprintf(minimum, sizeof(minimum), "%lu", (unsigned long)low);
++    const char *taskName = "NA";
++#ifdef HAS_FREE_RTOS
++    taskName = pcTaskGetName(nullptr);
++    if (!taskName)
++        taskName = "?";
++    std::snprintf(stack, sizeof(stack), "%lu", (unsigned long)(uxTaskGetStackHighWaterMark(nullptr) * sizeof(StackType_t)));
++#endif
++    const int n = std::snprintf(output, size,
++                                "!%08lx SYS up:%lus reset:%s(%08lx)\nheap:%lu/%lu min:%s B\nstack min:%s "
++                                "B task:%.12s",
++                                (unsigned long)node, (unsigned long)Time::getUptimeSecs(), legionBootResetName(boot.reset),
++                                (unsigned long)boot.reset, (unsigned long)memGet.getFreeHeap(),
++                                (unsigned long)memGet.getHeapSize(), minimum, stack, taskName);
++    return n > 0 && static_cast<size_t>(n) < size && n <= 199;
++}
++#endif
+diff --git a/src/platform/nrf52/LegionSystem.h b/src/platform/nrf52/LegionSystem.h
+new file mode 100644
+index 0000000..30f39d2
+--- /dev/null
++++ b/src/platform/nrf52/LegionSystem.h
+@@ -0,0 +1,7 @@
++#pragma once
++#include "configuration.h"
++#if RAK3401_LEGION_CONTROL && RAK3401_LEGION_BOOT
++#include <cstddef>
++#include <cstdint>
++bool legionSystemFormat(char *output, size_t size, uint32_t node);
++#endif

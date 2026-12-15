@@ -30,7 +30,7 @@ The 0.7.2 nightly base also accelerates the Ed25519 base-point multiplication
 used by XEdDSA signing on CC310 and avoids repeating expensive RNG setup.
 Legion preserves its accelerator-session locking and the upstream self-test
 and software fallback. `SHA`/`MAC` do not count signing operations. This new
-upstream path is pending HW verification; no battery gain has been measured.
+upstream path was confirmed on HW by the owner on 15 December 2026; no battery gain has been measured.
 
 ### Short CC310 session reuse
 
@@ -187,7 +187,7 @@ This includes failed-save temporary cleanup and the fixed-position warning,
 alongside the commands, DAILY score and previously verified components.
 Automated tests cover the save failure paths and voltage guards.
 The 0.7.2 SAVE report fields are tested on HW. The base migration and new signing
-path retain separate pending verification.
+path were confirmed on HW by the owner on 15 December 2026.
 The 0.7.3 RF reports, WATCH, SYS, Alpha adaptation, CC310 reuse and API changes
-are pending HW verification. Existing observations through 0.7.2 do not certify
-this new image. Current consumption and battery-life gains have not been measured.
+were likewise confirmed on HW by the owner on 15 December 2026. Current
+consumption and battery-life gains have not been measured.

@@ -20,8 +20,8 @@ remote tools. Current consumption and battery-life gains have not been measured.
 
 | Feature | What it does | Hardware status |
 | --- | --- | --- |
-| [Remote node tools](COMMANDS.md#command-reference) | Provides private telemetry, remote traceroute, text messages, scheduled restarts, direct RF peer lists with age, hop/relay reports, passive WATCH, ignore-list management and secondary-channel editing. | Existing commands through 0.7.2 tested on HW; 0.7.3 RF tools pending HW. |
-| [Boot and system diagnostics](COMMANDS.md#system-diagnostics) | `/boot` reports startup evidence; `/sys` adds uptime, heap and the current task’s minimum stack margin in bytes. | Boot queries confirmed previously; `/sys` pending HW. |
+| [Remote node tools](COMMANDS.md#command-reference) | Provides private telemetry, remote traceroute, text messages, scheduled restarts, direct RF peer lists with age, hop/relay reports, passive WATCH, ignore-list management and secondary-channel editing. | Commands through 0.7.3 tested on HW. |
+| [Boot and system diagnostics](COMMANDS.md#system-diagnostics) | `/boot` reports startup evidence; `/sys` adds uptime, heap and the current task’s minimum stack margin in bytes. | Boot queries confirmed previously; `/sys` tested on HW. |
 | [Manual rescue backup](RECOVERY.md) | Saves configuration explicitly and restores it after confirmed essential preference loss; reports whether the backup is current. | Backup commands and manual restoration observed. |
 | [APC — Adaptive Power Control](APC.md) | Combines S1 relay budgeting with S2 per-packet RF reductions for eligible third-party relays. | Mode commands checked on hardware; S2 RF output and savings unmeasured. |
 | [Antispam](ANTISPAM.md) | Detects primary-channel broadcast-text bursts and temporarily quarantines abusive origins; default OBSERVE. | Commands and modes tested on HW. |
@@ -31,7 +31,7 @@ remote tools. Current consumption and battery-life gains have not been measured.
 | [CPU thermal hibernation](AUTOMATIC-FEATURES.md#cpu-thermal-hibernation) | Sleeps at sustained high chip temperature and restarts after cooling. | Tested on HW. |
 | [Scramble](COMMANDS.md#scramble) | Silences the selected Legion's LoRa, Bluetooth and USB data for 60 minutes, then restarts it. Reports hibernation entry and exit on LegionRF. | Command and notices tested on HW. |
 | [Energy recovery and resilience](ENERGY-RECOVERY.md) | Protects boot, TX and saves at low supply voltage; sleeps and wakes as energy returns. Reports low supply and recovery on LegionRF. | Recovery and notices tested on HW. |
-| [CC310 hashing](AUTOMATIC-FEATURES.md#cc310-hashing) | Accelerates packet SHA-256 and ACK-proof HMAC-SHA256, with software fallback. | Hashing and persistence counters tested on HW. New XEdDSA signing acceleration pending HW. |
+| [CC310 hashing](AUTOMATIC-FEATURES.md#cc310-hashing) | Accelerates packet SHA-256 and ACK-proof HMAC-SHA256, with software fallback. | Hashing, persistence counters and XEdDSA signing acceleration tested on HW. |
 | [Bulk radio SPI at 8 MHz](AUTOMATIC-FEATURES.md#bulk-radio-spi-at-8-mhz) | Transfers SX1262 buffers in blocks through the nRF52 SPI/EasyDMA path. | Active with 8 MHz bulk transfers. |
 | [Flash persistence](AUTOMATIC-FEATURES.md#flash-persistence) | Skips identical saves, verifies temporary writes and removes failed staging files when supply permits. | Tested on HW in Legion 0.7.1, including failed-save cleanup. |
 | [Fixed-position warning](AUTOMATIC-FEATURES.md#fixed-position-warning) | Warns on LegionRF after 5 minutes with fixed position enabled and coordinates `0,0`, then every 12 hours until corrected. | Tested on HW in Legion 0.7.1. |
@@ -44,13 +44,13 @@ The 0.7.2 migration adds upstream CC310 signing acceleration, improved startup
 LoRa validation and recovery of interrupted XModem file transfers. The owner confirmed
 the new commands, including `/dracarys`, short-name selection, permanent arming and
 persistence counters tested on HW on 23 November 2026. The base migration and new
-signing path retain separate pending verification.
+signing path were confirmed on HW by the owner on 15 December 2026.
 
 The 0.7.3 migration preserves upstream radio, queue and CC310 changes, uses C++20,
 and adds bounded serial API reads and coordinated 100 ms CC310 session reuse.
 Production builds keep INFO, warnings and errors while compiling out DEBUG
 traces; development profiling is off. These changes and the six approved design
-blocks are pending HW verification in 0.7.3; automated checks are not RF or power measurements.
+blocks were confirmed on HW by the owner on 15 December 2026; automated checks are not RF or power measurements.
 
 CC310, bulk SPI, flash persistence, REG1 DC/DC, CPU thermal hibernation and the fixed-position warning are
 [automatic features](AUTOMATIC-FEATURES.md): no activation command or app setting

@@ -47,15 +47,17 @@
     "fixed_position_notice_tested": true
   },
   "ota_hardware_observation": {
-    "completion_confirmed": false,
+    "completion_confirmed": true,
     "method": "nRF Connect OTA",
-    "scope": "Legion 0.7.3 pending hardware OTA verification; previous 0.7.2 OTA and USB recovery were confirmed by the owner."
+    "scope": "Legion 0.7.3 hardware OTA verification confirmed by the owner on 2026-12-15; previous 0.7.2 OTA and USB recovery were also confirmed by the owner."
   },
   "new_features_hardware_observation": {
     "observed_build": "2.8.3.Legion0.7.3",
-    "confirmed": false,
-    "commands_tested": false,
-    "scope": "Legion 0.7.3 base adaptation, RF reports, WATCH, system diagnostics and internal optimizations pending hardware verification."
+    "confirmed": true,
+    "confirmed_at": "2026-12-15",
+    "confirmed_by": "Javier",
+    "commands_tested": true,
+    "scope": "Legion 0.7.3 base adaptation, RF reports, WATCH, system diagnostics and internal optimizations confirmed on hardware by the owner on 2026-12-15. The upstream CC310 XEdDSA signing acceleration introduced with Legion 0.7.2 was also confirmed on hardware."
   },
   "upstream_release": "v2.8.3.65961e2 Alpha"
 }

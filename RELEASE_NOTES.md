@@ -37,10 +37,11 @@ field meanings, sample denominators, limits and pagination. Both illustrated
 manuals are updated to edition **1.8** with the tools in their corresponding
 sections.
 
-**Pending HW:** the 0.7.3 base migration, new reports and optimizations. Previous
-command and permanent-arming observations belong to earlier versions. Automated
-host and compiled-image checks do not establish RF output, range, OTA completion,
-current consumption or battery savings on this new build.
+**HW status:** the 0.7.3 base migration, new reports and optimizations were
+confirmed on hardware by the owner on 15 December 2026, including OTA completion
+with this build. Previous command and permanent-arming observations belong to
+earlier versions. Automated host and compiled-image checks do not establish RF
+output, range, current consumption or battery savings.
 
 Use the **UF2 over USB** or **OTA ZIP with nRF Connect** from this release's
 assets. They are application-only packages and preserve ordinary preferences
@@ -90,7 +91,8 @@ manuals use the same notation (Spanish: `!nodeid | nombrecorto`).
 **Tested on HW:** the owner confirmed the new 0.7.2 commands, short-name
 selection, SAVE fields and permanent arming on 23 November 2026.
 The activation spelling is corrected to `/dracarys` in this build.
-**Pending HW:** separate validation of the base migration and new signing path.
+**HW status:** the owner confirmed separate validation of the base migration
+and new signing path on hardware on 15 December 2026.
 RF output, range, consumption and energy savings have not been measured.
 
 Install the **OTA ZIP with nRF Connect** or the **UF2 over USB**. These are

@@ -859,7 +859,7 @@ class ReleaseValidationTests(unittest.TestCase):
             "/arm permanent",
             "/listchannels",
             "/daily",
-            "Pending HW",
+            "HW status",
         ):
             self.assertIn(term, result["notes"])
         for field, invalid in (
@@ -915,7 +915,7 @@ class ReleaseValidationTests(unittest.TestCase):
         self.write_manifest()
         result = release.prepare_release(self.directory, self.commit)
         self.assertEqual(result["tag"], "legion-v0.7.3-aaaaaaa")
-        for term in ("65961e2", "/watch", "/sys", "/hopstats", "/relays", "Pending HW"):
+        for term in ("65961e2", "/watch", "/sys", "/hopstats", "/relays", "HW status"):
             self.assertIn(term, result["notes"])
         for field, invalid in (
             ("commit", "d0f4096788545fb3c5e22d2a7e52ac6c268caac1"),

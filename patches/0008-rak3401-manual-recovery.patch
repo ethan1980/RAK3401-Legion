@@ -824,10 +824,10 @@ index 0000000..25abfcb
 +};
 +} // namespace legion
 diff --git a/src/mesh/NodeDB.cpp b/src/mesh/NodeDB.cpp
-index 5d87f03..ea81428 100644
+index d851a14..77b1eb5 100644
 --- a/src/mesh/NodeDB.cpp
 +++ b/src/mesh/NodeDB.cpp
-@@ -53,6 +53,9 @@
+@@ -56,6 +56,9 @@
  #if RAK3401_LEGION_FLASH
  #include "LegionPersistence.h"
  #endif
@@ -837,7 +837,7 @@ index 5d87f03..ea81428 100644
  #include <vector>
  
  #ifdef MESHTASTIC_ENCRYPTED_STORAGE
-@@ -608,6 +611,23 @@ NodeDB::NodeDB()
+@@ -613,6 +616,23 @@ NodeDB::NodeDB()
  {
      LOG_INFO("Init NodeDB");
      rebootObserver.observe(&notifyReboot);
@@ -859,9 +859,9 @@ index 5d87f03..ea81428 100644
 +    }
 +#endif
      loadFromDisk();
+     settingsLoaded = true;
      cleanupMeshDB();
- 
-@@ -872,6 +892,28 @@ NodeDB::NodeDB()
+@@ -878,6 +898,28 @@ NodeDB::NodeDB()
      // resetRadioConfig() above loaded config and channels, so this records the slot we booted on.
      refreshCommittedLoraSlot();
      saveToDisk(saveWhat);
@@ -890,7 +890,7 @@ index 5d87f03..ea81428 100644
      bootInitializationInProgress = false;
  }
  
-@@ -1083,6 +1125,14 @@ void NodeDB::noteRfHear(const meshtastic_MeshPacket &mp)
+@@ -1089,6 +1131,14 @@ void NodeDB::noteRfHear(const meshtastic_MeshPacket &mp)
  
  bool NodeDB::factoryReset(bool eraseBleBonds)
  {
@@ -905,7 +905,7 @@ index 5d87f03..ea81428 100644
      LOG_INFO("Factory reset");
      // first, remove the "/prefs" (this removes most prefs)
      spiLock->lock();
-@@ -3346,6 +3396,10 @@ bool NodeDB::disableLockdownToPlaintext()
+@@ -3368,6 +3418,10 @@ bool NodeDB::disableLockdownToPlaintext()
  bool NodeDB::saveProto(const char *filename, size_t protoSize, const pb_msgdesc_t *fields, const void *dest_struct,
                         bool fullAtomic)
  {
@@ -916,7 +916,7 @@ index 5d87f03..ea81428 100644
  
      // Only the radio profile is at risk from an unverified config load, so only defer those writes.
      // Devicestate/nodedb/module writes must still land, otherwise boot-time recovery (e.g. loadFromDisk()
-@@ -3666,6 +3720,10 @@ static bool filesystemStillReadable()
+@@ -3693,6 +3747,10 @@ static bool filesystemStillReadable()
  
  bool NodeDB::saveToDisk(int saveWhat)
  {
@@ -927,7 +927,7 @@ index 5d87f03..ea81428 100644
      LOG_DEBUG("Save to disk %d", saveWhat);
  
      // do not try to save anything if power level is not safe. In many cases flash will be lock-protected
-@@ -5016,6 +5074,16 @@ bool NodeDB::generateCryptoKeyPair(const uint8_t *privateKey)
+@@ -5113,6 +5171,16 @@ bool NodeDB::generateCryptoKeyPair(const uint8_t *privateKey)
  
      // Update sizes and copy to owner if successful
      if (keygenSuccess) {
@@ -945,10 +945,10 @@ index 5d87f03..ea81428 100644
          memcpy(owner.public_key.bytes, config.security.public_key.bytes, 32);
  
 diff --git a/src/modules/AdminModule.cpp b/src/modules/AdminModule.cpp
-index 972a12a..6ded7e2 100644
+index 61248a9..6f156f1 100644
 --- a/src/modules/AdminModule.cpp
 +++ b/src/modules/AdminModule.cpp
-@@ -22,6 +22,9 @@
+@@ -23,6 +23,9 @@
  #endif
  #include "Router.h"
  #include "configuration.h"
@@ -956,9 +956,9 @@ index 972a12a..6ded7e2 100644
 +#include "mesh/LegionRecovery.h"
 +#endif
  #include "main.h"
+ #include "modules/RoutingModule.h"
  #ifdef ARCH_NRF52
- #include "main.h"
-@@ -800,6 +803,13 @@ void AdminModule::handleGetModuleConfigResponse(const meshtastic_MeshPacket &mp,
+@@ -821,6 +824,13 @@ void AdminModule::handleGetModuleConfigResponse(const meshtastic_MeshPacket &mp,
  
  void AdminModule::handleSetOwner(const meshtastic_User &o)
  {
@@ -972,7 +972,7 @@ index 972a12a..6ded7e2 100644
      int changed = 0;
      bool identityUpdated = false;
      bool channelsSanitized = false;
-@@ -1228,6 +1238,16 @@ void AdminModule::handleSetConfig(const meshtastic_Config &c, bool fromOthers)
+@@ -1249,6 +1259,16 @@ void AdminModule::handleSetConfig(const meshtastic_Config &c, bool fromOthers)
              LOG_WARN(warning);
              sendWarning(meshtastic_ClientNotification_NotificationType_PACKET_SIGNATURE_POLICY_UNAVAILABLE, warning);
          }
@@ -989,7 +989,7 @@ index 972a12a..6ded7e2 100644
  #endif
          config.security = incoming;
          // A remote admin does not get to drop the host's own admin keys.
-@@ -1913,6 +1933,13 @@ static bool isBlankName(const char *start)
+@@ -1943,6 +1963,13 @@ static bool isBlankName(const char *start)
  
  bool AdminModule::handleSetHamMode(const meshtastic_HamParameters &p)
  {
@@ -1004,7 +1004,7 @@ index 972a12a..6ded7e2 100644
  
      // The call sign is the station ID the whole licensed mode is built around, so it is required;
 diff --git a/src/modules/AdminModule.h b/src/modules/AdminModule.h
-index aa860d3..bf01cfa 100644
+index 49b6f75..1ed5e73 100644
 --- a/src/modules/AdminModule.h
 +++ b/src/modules/AdminModule.h
 @@ -31,6 +31,8 @@ class AdminModule : public ProtobufModule<meshtastic_AdminMessage>, public Obser

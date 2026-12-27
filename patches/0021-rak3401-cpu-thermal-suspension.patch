@@ -56,10 +56,10 @@ index 71a1a90..7e52360 100644
  struct LegionBootSnapshot {
      uint32_t reset = 0;
 diff --git a/src/platform/nrf52/main-nrf52.cpp b/src/platform/nrf52/main-nrf52.cpp
-index 8a2c353..2c4d5dc 100644
+index fc96643..c76fe27 100644
 --- a/src/platform/nrf52/main-nrf52.cpp
 +++ b/src/platform/nrf52/main-nrf52.cpp
-@@ -48,7 +48,7 @@
+@@ -49,7 +49,7 @@
  #ifdef USE_TINYUSB
  #include <Adafruit_TinyUSB.h>
  #endif
@@ -68,7 +68,7 @@ index 8a2c353..2c4d5dc 100644
  #endif
  
  #ifdef BQ25703A_ADDR
-@@ -479,8 +479,15 @@ void nrf52Loop()
+@@ -505,8 +505,15 @@ void nrf52Loop()
      nrfx_wdt_channel_feed(&nrfx_wdt, nrfx_wdt_channel_id_nrf52_main);
  
  #if RAK3401_LEGION_CONTROL
@@ -85,8 +85,8 @@ index 8a2c353..2c4d5dc 100644
 +    }
  #endif
      checkSDEvents();
-     reportLittleFSCorruptionOnce();
-@@ -588,7 +595,7 @@ void nrf52FlashQuiesce()
+     reportLittleFSCorruptionOnce(); // First, so its once-only latch sees only a format from before this loop
+@@ -615,7 +622,7 @@ void nrf52FlashQuiesce()
  }
  
  #if RAK3401_LEGION_CONTROL
@@ -95,7 +95,7 @@ index 8a2c353..2c4d5dc 100644
  {
      if (auto *radio = router->getRadioIface())
          radio->disable();
-@@ -611,8 +618,6 @@ void nrf52FlashQuiesce()
+@@ -638,8 +645,6 @@ void nrf52FlashQuiesce()
  #if SPI_INTERFACES_COUNT > 1
      SPI1.end();
  #endif

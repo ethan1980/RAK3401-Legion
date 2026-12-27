@@ -259,21 +259,20 @@ def prepare_release(directory, commit):
                 "Legion 0.6.1 requires stable identification, individual controls, verified channels and daily status"
             )
     if level >= (0, 6, 5):
+        if level >= (0, 7, 4):
+            approved = "518d1da5acdee1ac7d61f186f7c8f7dc87c5210a"
+            if upstream != "2.8.4" or manifest.get("upstream_release") != "v2.8.4.518d1da Alpha":
+                raise ValueError(f"Legion {version} requires the approved 2.8.4 release")
+        elif level >= (0, 7, 3):
+            approved = "65961e2cd524f1746e855357c1991a9d3f639892"
+        elif level >= (0, 7, 2):
+            approved = "d0f4096788545fb3c5e22d2a7e52ac6c268caac1"
+        elif level >= (0, 7, 1):
+            approved = "a8f6f580476f0884965bc24fc94e6c0f24867dcb"
+        else:
+            approved = "d5f16191ca28b01b5024f590f04a67f25d66f1b1"
         if not (
-            manifest.get("commit")
-            == (
-                "65961e2cd524f1746e855357c1991a9d3f639892"
-                if level >= (0, 7, 3)
-                else (
-                    "d0f4096788545fb3c5e22d2a7e52ac6c268caac1"
-                    if level >= (0, 7, 2)
-                    else (
-                        "a8f6f580476f0884965bc24fc94e6c0f24867dcb"
-                        if level >= (0, 7, 1)
-                        else "d5f16191ca28b01b5024f590f04a67f25d66f1b1"
-                    )
-                )
-            )
+            manifest.get("commit") == approved
             and manifest.get("apc_adaptive_rf_power") is True
             and manifest.get("apc_rf_minimum_dbm") == 21
             and manifest.get("antispam") is True

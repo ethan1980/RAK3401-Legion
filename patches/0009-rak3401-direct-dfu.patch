@@ -231,7 +231,7 @@ index 0f1eb52..f881655 100644
 +extern "C" void legionDfuInstall(BLECharacteristic *characteristic);
 +extern "C" void legionDfuProcess();
 diff --git a/src/platform/nrf52/NRF52Bluetooth.cpp b/src/platform/nrf52/NRF52Bluetooth.cpp
-index 70fad16..abb9119 100644
+index 09c9add..b13a4db 100644
 --- a/src/platform/nrf52/NRF52Bluetooth.cpp
 +++ b/src/platform/nrf52/NRF52Bluetooth.cpp
 @@ -118,8 +118,13 @@ class QuiescingBLEDfu : public BLEDfu
@@ -249,7 +249,7 @@ index 70fad16..abb9119 100644
      }
  };
 diff --git a/src/platform/nrf52/main-nrf52.cpp b/src/platform/nrf52/main-nrf52.cpp
-index a00fe01..0bc5b98 100644
+index 6979583..8689632 100644
 --- a/src/platform/nrf52/main-nrf52.cpp
 +++ b/src/platform/nrf52/main-nrf52.cpp
 @@ -1,5 +1,8 @@
@@ -261,13 +261,13 @@ index a00fe01..0bc5b98 100644
  #include "memGet.h"
  #include "mesh/Throttle.h"
  #include <Adafruit_TinyUSB.h>
-@@ -469,6 +472,9 @@ void nrf52Loop()
+@@ -495,6 +498,9 @@ void nrf52Loop()
  
      checkSDEvents();
-     reportLittleFSCorruptionOnce();
+     reportLittleFSCorruptionOnce(); // First, so its once-only latch sees only a format from before this loop
 +#if defined(RAK3401_LEGION_DFU) && RAK3401_LEGION_DFU
 +    legionDfuProcess();
 +#endif
+     repairLittleFSIfCorrupt();
  
      variant_nrf52LoopHook(); // Optional variant hook called each nrf52Loop();
- }

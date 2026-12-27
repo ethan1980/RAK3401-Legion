@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4 - 2026-12-27
+
+- Update the Meshtastic base to v2.8.4.518d1da Alpha.
+
 ## 0.7.3 - 2026-12-04
 
 - Port the patch series to the approved Meshtastic v2.8.3.65961e2 Alpha release and C++20, preserving the upstream SX126x refactor, queue replacement/eviction behavior and CC310/ISR protections.

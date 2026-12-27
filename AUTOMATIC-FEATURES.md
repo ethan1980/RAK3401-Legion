@@ -3,7 +3,7 @@
 [Overview](README.md) · [Commands](COMMANDS.md) · [Rescue backup](RECOVERY.md) · [Energy recovery](ENERGY-RECOVERY.md) · [APC](APC.md)
 
 CC310 hashing, bulk radio SPI, flash persistence and REG1 DC/DC are included in
-the **Legion 0.7.3** firmware profile for the **RAK3401 1W with RAK13302**.
+the **Legion 0.7.4** firmware profile for the **RAK3401 1W with RAK13302**.
 They work automatically in their normal firmware paths and need no separate
 activation command or app setting. A private LegionRF channel is only needed
 to request the component report described below.
@@ -34,7 +34,7 @@ upstream path was confirmed on HW by the owner on 15 December 2026; no battery g
 
 ### Short CC310 session reuse
 
-Legion 0.7.3 retains a successfully initialized accelerator for a **100 ms idle
+Legion 0.7.4 retains a successfully initialized accelerator for a **100 ms idle
 window** so a burst can reuse it. All existing SHA, HMAC, AES, RNG and signing
 users share the same owner/nesting lock. Failed initialization is closed and
 can be retried. The main loop polls closure and caps its next sleep to the idle

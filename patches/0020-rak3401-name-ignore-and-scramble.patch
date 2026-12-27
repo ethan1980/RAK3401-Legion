@@ -1,5 +1,5 @@
 diff --git a/src/main.cpp b/src/main.cpp
-index 8d8087f..8598fbc 100644
+index be2427a..d1b16c4 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
 @@ -54,6 +54,9 @@
@@ -284,7 +284,7 @@ index 0000000..27a9941
 +bool legionNameIgnoreDropsReceived(const _meshtastic_MeshPacket &packet);
 +bool legionNameIgnoreDropsOrigin(const _meshtastic_MeshPacket &packet);
 diff --git a/src/mesh/MeshService.cpp b/src/mesh/MeshService.cpp
-index 8399b8e..a064eb9 100644
+index 6f06451..9af642b 100644
 --- a/src/mesh/MeshService.cpp
 +++ b/src/mesh/MeshService.cpp
 @@ -68,6 +68,10 @@ Allocator<meshtastic_QueueStatus> &queueStatusPool = staticQueueStatusPool;
@@ -312,7 +312,7 @@ index 8399b8e..a064eb9 100644
      nodeDB->updateFrom(*p); // update our local DB for this packet (because phone might have sent position packets etc...)
  
 diff --git a/src/mesh/Router.cpp b/src/mesh/Router.cpp
-index 9788e26..f092aa2 100644
+index 97d8e63..c13a3c5 100644
 --- a/src/mesh/Router.cpp
 +++ b/src/mesh/Router.cpp
 @@ -21,6 +21,9 @@
@@ -325,7 +325,7 @@ index 9788e26..f092aa2 100644
  #include "modules/LegionSecretText.h"
  #endif
  #include <ErriezCRC32.h>
-@@ -561,6 +564,12 @@ ErrorCode Router::sendLocal(meshtastic_MeshPacket *p, RxSource src)
+@@ -577,6 +580,12 @@ ErrorCode Router::sendLocal(meshtastic_MeshPacket *p, RxSource src)
   */
  ErrorCode Router::send(meshtastic_MeshPacket *p)
  {
@@ -338,7 +338,7 @@ index 9788e26..f092aa2 100644
      if (isToUs(p)) {
          LOG_ERROR("BUG! send() with packet for local node");
          packetPool.release(p);
-@@ -880,8 +889,21 @@ bool checkXeddsaReceivePolicy(meshtastic_MeshPacket *p)
+@@ -906,8 +915,21 @@ bool checkXeddsaReceivePolicy(meshtastic_MeshPacket *p, bool *keyMismatch)
  }
  #endif
  
@@ -360,7 +360,7 @@ index 9788e26..f092aa2 100644
      // Only our own ack verification sets this. Cleared before the cache compare and both copies below,
      // so neither the auth cache nor the MQTT/UDP uplink snapshot can carry an inbound value onward.
      // It must stay ahead of routingAuthCacheMatches(): that compare is a memcmp over the whole packet,
-@@ -909,6 +931,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
+@@ -935,6 +957,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
              LOG_WARN("Already-decoded packet rejected by signature policy");
              return RoutingAuthVerdict::REJECT;
          }
@@ -371,7 +371,7 @@ index 9788e26..f092aa2 100644
  #endif
          p->xeddsa_signed = authCandidate.xeddsa_signed;
          wire = *p;
-@@ -938,6 +964,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
+@@ -980,6 +1006,10 @@ RoutingAuthVerdict passesRoutingAuthGate(meshtastic_MeshPacket *p)
      // Only an explicit unknown-channel result remains eligible for opaque relay.
      if (state == DecodeState::DECODE_OPAQUE)
          return RoutingAuthVerdict::OPAQUE_RELAY_ONLY;
@@ -382,10 +382,10 @@ index 9788e26..f092aa2 100644
      storeRoutingAuthCache(wire, authCandidate);
      return RoutingAuthVerdict::ACCEPT;
  }
-@@ -1904,6 +1934,12 @@ void Router::perhapsHandleReceived(meshtastic_MeshPacket *p)
-         return;
+@@ -2005,6 +2035,12 @@ void Router::perhapsHandleReceived(meshtastic_MeshPacket *p)
      }
-     if (authVerdict == RoutingAuthVerdict::OPAQUE_RELAY_ONLY) {
+     if (authVerdict == RoutingAuthVerdict::OPAQUE_RELAY_ONLY ||
+         authVerdict == RoutingAuthVerdict::SIGNATURE_MISMATCH_RELAY_ONLY) {
 +#if RAK3401_LEGION_CONTROL
 +        if (legionNameIgnoreDropsOrigin(*p)) {
 +            packetPool.release(p);
@@ -711,10 +711,10 @@ index a1e3b7d..1ad3a13 100644
      concurrency::LockGuard lock(&trafficLock);
      const Tag *tag = findTag(p);
 diff --git a/src/platform/nrf52/main-nrf52.cpp b/src/platform/nrf52/main-nrf52.cpp
-index 0bc5b98..8a2c353 100644
+index 8689632..fc96643 100644
 --- a/src/platform/nrf52/main-nrf52.cpp
 +++ b/src/platform/nrf52/main-nrf52.cpp
-@@ -42,6 +42,14 @@
+@@ -43,6 +43,14 @@
  #if RAK3401_LEGION_POWER
  #include "power/RAK3401LegionPower.h"
  #endif
@@ -729,7 +729,7 @@ index 0bc5b98..8a2c353 100644
  
  #ifdef BQ25703A_ADDR
  #include "BQ25713.h"
-@@ -470,6 +478,10 @@ void nrf52Loop()
+@@ -496,6 +504,10 @@ void nrf52Loop()
      }
      nrfx_wdt_channel_feed(&nrfx_wdt, nrfx_wdt_channel_id_nrf52_main);
  
@@ -738,9 +738,9 @@ index 0bc5b98..8a2c353 100644
 +        enterScramble(deadline);
 +#endif
      checkSDEvents();
-     reportLittleFSCorruptionOnce();
+     reportLittleFSCorruptionOnce(); // First, so its once-only latch sees only a format from before this loop
  #if defined(RAK3401_LEGION_DFU) && RAK3401_LEGION_DFU
-@@ -575,6 +587,35 @@ void nrf52FlashQuiesce()
+@@ -602,6 +614,35 @@ void nrf52FlashQuiesce()
      flash_nrf5x_flush();
  }
  

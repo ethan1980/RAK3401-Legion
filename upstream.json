@@ -1,8 +1,8 @@
 {
   "repository": "https://github.com/meshtastic/firmware.git",
-  "commit": "65961e2cd524f1746e855357c1991a9d3f639892",
-  "meshtastic_version": "2.8.3",
-  "legion_version": "0.7.3",
+  "commit": "518d1da5acdee1ac7d61f186f7c8f7dc87c5210a",
+  "meshtastic_version": "2.8.4",
+  "legion_version": "0.7.4",
   "release_stage": "stable",
   "patches": [
     "patches/0002-rak3401-energy-recovery.patch",
@@ -32,7 +32,8 @@
     "patches/0026-rak3401-legion-072-controls.patch",
     "patches/0027-rak3401-dracarys-command-spelling.patch",
     "patches/0028-rak3401-legion-073-size.patch",
-    "patches/0029-rak3401-legion-073-observation.patch"
+    "patches/0029-rak3401-legion-073-observation.patch",
+    "patches/0030-rak3401-legion-074-repair.patch"
   ],
   "hardware_observation": {
     "observed_build": "2.8.3.Legion0.7.1",
@@ -47,9 +48,9 @@
     "fixed_position_notice_tested": true
   },
   "ota_hardware_observation": {
-    "completion_confirmed": true,
+    "completion_confirmed": false,
     "method": "nRF Connect OTA",
-    "scope": "Legion 0.7.3 hardware OTA verification confirmed by the owner on 2026-12-15; previous 0.7.2 OTA and USB recovery were also confirmed by the owner."
+    "scope": "Legion 0.7.4 has not yet been verified over OTA on hardware. The owner confirmed 0.7.3 on 2026-12-15."
   },
   "new_features_hardware_observation": {
     "observed_build": "2.8.3.Legion0.7.3",
@@ -59,5 +60,5 @@
     "commands_tested": true,
     "scope": "Legion 0.7.3 base adaptation, RF reports, WATCH, system diagnostics and internal optimizations confirmed on hardware by the owner on 2026-12-15. The upstream CC310 XEdDSA signing acceleration introduced with Legion 0.7.2 was also confirmed on hardware."
   },
-  "upstream_release": "v2.8.3.65961e2 Alpha"
+  "upstream_release": "v2.8.4.518d1da Alpha"
 }

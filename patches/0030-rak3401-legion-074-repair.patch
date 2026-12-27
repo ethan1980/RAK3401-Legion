@@ -1,0 +1,189 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index 3ca31ad..81bc069 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -58,9 +58,6 @@
+ #include "memGet.h"
+ #endif
+ #include "sleep.h"
+-#if RAK3401_LEGION_CONTROL
+-#include "mesh/LegionNameIgnore.h"
+-#endif
+ #include "target_specific.h"
+ #include <memory>
+ #include <utility>
+@@ -1120,9 +1117,6 @@ void setup()
+ #endif
+ 
+     // Now that the mesh service is created, create any modules
+-#if RAK3401_LEGION_CONTROL
+-    legionLoadNameIgnores();
+-#endif
+     setupModules();
+ 
+ #if !MESHTASTIC_EXCLUDE_WAYPOINT
+diff --git a/src/mesh/LegionNameIgnore.cpp b/src/mesh/LegionNameIgnore.cpp
+index 159a664..c2396f5 100644
+--- a/src/mesh/LegionNameIgnore.cpp
++++ b/src/mesh/LegionNameIgnore.cpp
+@@ -90,6 +90,19 @@ bool countDrop(size_t rule, NodeNum node) {
+ bool externalOrigin(const meshtastic_MeshPacket &packet) {
+   return packet.from >= 4 && !isBroadcast(packet.from) && !isFromUs(&packet);
+ }
++
++bool saveRules(const Rules &candidate) {
++#ifdef MESHTASTIC_ENCRYPTED_STORAGE
++  if (EncryptedStorage::isLockdownActive() && !EncryptedStorage::isUnlocked())
++    return false;
++#endif
++  if (!powerHAL_isPowerLevelSafe())
++    return false;
++  SafeFile file(PATH, true);
++  return file.write(reinterpret_cast<const uint8_t *>(&candidate),
++                    sizeof(candidate)) == sizeof(candidate) &&
++         file.close();
++}
+ } // namespace
+ 
+ void legionLoadNameIgnores() {
+@@ -115,6 +128,19 @@ void legionLoadNameIgnores() {
+   rules = saved;
+ }
+ 
++bool legionResaveNameIgnores() {
++  concurrency::LockGuard store(&nameStoreLock);
++  Rules candidate;
++  {
++    concurrency::LockGuard guard(&nameIgnoreLock);
++    candidate = rules;
++  }
++  for (const auto &name : candidate.names)
++    if (name[0])
++      return saveRules(candidate);
++  return true;
++}
++
+ LegionIgnoreResult legionSetNameIgnored(const char *name, bool ignored) {
+   const auto length = strnlen(name, legion::IGNORE_NAME_BYTES);
+   if (!length || length >= legion::IGNORE_NAME_BYTES)
+@@ -133,19 +159,10 @@ LegionIgnoreResult legionSetNameIgnored(const char *name, bool ignored) {
+   }
+   if (slot == MAX_RULES)
+     return LegionIgnoreResult::Capacity;
+-#ifdef MESHTASTIC_ENCRYPTED_STORAGE
+-  if (EncryptedStorage::isLockdownActive() && !EncryptedStorage::isUnlocked())
+-    return LegionIgnoreResult::Unavailable;
+-#endif
+-  if (!powerHAL_isPowerLevelSafe())
+-    return LegionIgnoreResult::Unavailable;
+   std::memset(candidate.names[slot], 0, sizeof(candidate.names[slot]));
+   if (ignored)
+     std::memcpy(candidate.names[slot], name, length);
+-  SafeFile file(PATH, true);
+-  if (file.write(reinterpret_cast<const uint8_t *>(&candidate),
+-                 sizeof(candidate)) != sizeof(candidate) ||
+-      !file.close())
++  if (!saveRules(candidate))
+     return LegionIgnoreResult::Unavailable;
+   concurrency::LockGuard guard(&nameIgnoreLock);
+   rules = candidate;
+diff --git a/src/mesh/LegionNameIgnore.h b/src/mesh/LegionNameIgnore.h
+index 27a9941..6c06e65 100644
+--- a/src/mesh/LegionNameIgnore.h
++++ b/src/mesh/LegionNameIgnore.h
+@@ -11,6 +11,7 @@ struct _meshtastic_MeshPacket;
+ enum class LegionIgnoreResult;
+ 
+ void legionLoadNameIgnores();
++bool legionResaveNameIgnores();
+ LegionIgnoreResult legionSetNameIgnored(const char *name, bool ignored);
+ void legionFormatNameIgnores(unsigned page, char *output, size_t size);
+ bool legionNameIgnoreDropsReceived(const _meshtastic_MeshPacket &packet);
+diff --git a/src/mesh/NodeDB.cpp b/src/mesh/NodeDB.cpp
+index 5ff9990..9c9e130 100644
+--- a/src/mesh/NodeDB.cpp
++++ b/src/mesh/NodeDB.cpp
+@@ -60,8 +60,12 @@
+ #include "LegionRecovery.h"
+ #endif
+ #if RAK3401_LEGION_CONTROL
++#include "LegionNameIgnore.h"
+ #include "modules/LegionControlModule.h"
+ #endif
++#if RAK3401_LEGION_TRAFFIC
++#include "modules/LegionAutoArm.h"
++#endif
+ #include <vector>
+ 
+ #ifdef MESHTASTIC_ENCRYPTED_STORAGE
+@@ -637,6 +641,10 @@ NodeDB::NodeDB()
+     }
+ #endif
+     loadFromDisk();
++#if RAK3401_LEGION_CONTROL
++    // Load the validated rules before even a boot-time save can trigger filesystem repair.
++    legionLoadNameIgnores();
++#endif
+     settingsLoaded = true;
+     cleanupMeshDB();
+ 
+@@ -3829,7 +3837,15 @@ bool NodeDB::formatAndResave()
+     // Checked under the lock the format takes, so a second caller sees the first one's format time.
+     spiLock->lock();
+     const FormatBlock block = formatBlock();
+-    const bool formatted = block == FormatBlock::NONE && !lockdown && fsFormat();
++    bool canFormat = block == FormatBlock::NONE && !lockdown;
++#if RAK3401_LEGION_RECOVERY
++    canFormat = canFormat && !legionRecoveryIsBlocked();
++#endif
++#if RAK3401_LEGION_TRAFFIC
++    // Never turn a temporary /arm or a damaged record into a permanent setting.
++    const bool permanent = canFormat && legionReadAutoArmLocked() == LegionAutoArmState::On;
++#endif
++    const bool formatted = canFormat && fsFormat();
+     spiLock->unlock();
+ 
+     if (block != FormatBlock::NONE) {
+@@ -3867,6 +3883,14 @@ bool NodeDB::formatAndResave()
+     else
+         success = saveToDiskNoRetry(SEGMENT_CONFIG | SEGMENT_MODULECONFIG | SEGMENT_DEVICESTATE | SEGMENT_CHANNELS |
+                                     SEGMENT_NODEDATABASE);
++#if RAK3401_LEGION_CONTROL
++    if (formatted && !legionResaveNameIgnores())
++        success = false;
++#endif
++#if RAK3401_LEGION_TRAFFIC
++    if (formatted && permanent && !legionWriteAutoArm(true))
++        success = false;
++#endif
+ #if USERPREFS_EVENT_MODE
+     if (eventProfileStorageUnavailable)
+         success = false; // The resave skipped the event config and channels
+diff --git a/src/modules/LegionAutoArm.cpp b/src/modules/LegionAutoArm.cpp
+index b36fd54..6d5bd7e 100644
+--- a/src/modules/LegionAutoArm.cpp
++++ b/src/modules/LegionAutoArm.cpp
+@@ -19,6 +19,11 @@ constexpr uint32_t disabledValue = 0x5a5aa5a5;
+ LegionAutoArmState legionReadAutoArm()
+ {
+     concurrency::LockGuard guard(spiLock);
++    return legionReadAutoArmLocked();
++}
++
++LegionAutoArmState legionReadAutoArmLocked()
++{
+     auto file = FSCom.open(filename, FILE_O_READ);
+     if (!file)
+         return LegionAutoArmState::Missing;
+diff --git a/src/modules/LegionAutoArm.h b/src/modules/LegionAutoArm.h
+index 825ba39..e6eebdf 100644
+--- a/src/modules/LegionAutoArm.h
++++ b/src/modules/LegionAutoArm.h
+@@ -5,5 +5,7 @@
+ #if RAK3401_LEGION_TRAFFIC
+ enum class LegionAutoArmState { Missing, Invalid, Off, On };
+ LegionAutoArmState legionReadAutoArm();
++// The filesystem repair path already holds spiLock.
++LegionAutoArmState legionReadAutoArmLocked();
+ bool legionWriteAutoArm(bool enabled);
+ #endif

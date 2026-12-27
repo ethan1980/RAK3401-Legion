@@ -1,5 +1,5 @@
 diff --git a/src/mesh/MeshPacketQueue.cpp b/src/mesh/MeshPacketQueue.cpp
-index afa1b25..31ef3d7 100644
+index 228b61f..831675b 100644
 --- a/src/mesh/MeshPacketQueue.cpp
 +++ b/src/mesh/MeshPacketQueue.cpp
 @@ -1,4 +1,7 @@
@@ -10,7 +10,7 @@ index afa1b25..31ef3d7 100644
  #include "NodeDB.h"
  #include "Throttle.h"
  #include "UptimeClock.h"
-@@ -192,6 +195,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
+@@ -193,6 +196,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
                       victim->id, dt, p->id);
          }
          queue.erase(overdueIt);
@@ -20,7 +20,7 @@ index afa1b25..31ef3d7 100644
          packetPool.release(victim);
          enqueue(p);
          return true;
-@@ -203,6 +209,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
+@@ -204,6 +210,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
          LOG_WARN("Dropping late packet 0x%08x to make room in the TX queue for higher-priority packet 0x%08x", backPacket->id,
                   p->id);
          queue.pop_back();
@@ -30,7 +30,7 @@ index afa1b25..31ef3d7 100644
          packetPool.release(backPacket);
          enqueue(p);
          return true;
-@@ -212,6 +221,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
+@@ -213,6 +222,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
      if (!backPacket->tx_after && backPacket->priority < p->priority) {
          LOG_WARN("Dropping packet 0x%08x to make room in the TX queue for higher-priority packet 0x%08x", backPacket->id, p->id);
          queue.pop_back();
@@ -40,7 +40,7 @@ index afa1b25..31ef3d7 100644
          packetPool.release(backPacket);
          enqueue(p);
          return true;
-@@ -226,6 +238,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
+@@ -227,6 +239,9 @@ bool MeshPacketQueue::replaceLowerPriorityPacket(meshtastic_MeshPacket *p)
              LOG_WARN("Dropping non-late packet 0x%08x to make room in the TX queue for higher-priority packet 0x%08x",
                       refPacket->id, p->id);
              queue.erase(it);
@@ -51,7 +51,7 @@ index afa1b25..31ef3d7 100644
              enqueue(p);
              return true;
 diff --git a/src/mesh/NextHopRouter.cpp b/src/mesh/NextHopRouter.cpp
-index 032b0fc..8f1686e 100644
+index 9aa34da..e052fdc 100644
 --- a/src/mesh/NextHopRouter.cpp
 +++ b/src/mesh/NextHopRouter.cpp
 @@ -1,4 +1,7 @@
@@ -74,38 +74,44 @@ index 032b0fc..8f1686e 100644
      // Never relay coordinate-bearing packets on the event ("everyone") channel.
      // Closes the reliable-retransmit-dupe path that runs before handleReceived().
 diff --git a/src/mesh/RadioInterface.cpp b/src/mesh/RadioInterface.cpp
-index d0e65f5..746cb3e 100644
+index df8268e..0db82f2 100644
 --- a/src/mesh/RadioInterface.cpp
 +++ b/src/mesh/RadioInterface.cpp
-@@ -1631,8 +1631,13 @@ uint32_t RadioInterface::computeSlotTimeMsec()
+@@ -1636,10 +1636,15 @@ uint32_t RadioInterface::computeSlotTimeMsec()
+  * Re-derives `power` from config each call so a re-init that runs it twice cannot subtract PA gain twice.
   */
  void RadioInterface::limitPower(int8_t loraMaxPower)
- {
--    power = config.lora.tx_power; // applyModemConfig() writes the resolved value back here
--    uint8_t maxPower = 255;       // No limit
++{
 +    power = resolveTxPower(config.lora.tx_power, loraMaxPower);
 +}
 +
 +int8_t RadioInterface::resolveTxPower(int8_t requested, int8_t loraMaxPower) const
-+{
-+    int8_t power = requested;
+ {
+     // Work in int: subtracting PA gain from a very negative request would wrap int8_t to a high drive.
+-    int txPower = config.lora.tx_power; // applyModemConfig() writes the resolved value back here
+-    uint8_t maxPower = 255;             // No limit
++    int txPower = requested;
 +    uint8_t maxPower = 255; // No limit
  
      if (myRegion->powerLimit)
          maxPower = myRegion->powerLimit;
-@@ -1678,6 +1683,7 @@ void RadioInterface::limitPower(int8_t loraMaxPower)
-         power = loraMaxPower;
- 
-     LOG_INFO("Final Tx power: %d dBm", power);
-+    return power;
+@@ -1685,9 +1690,8 @@ void RadioInterface::limitPower(int8_t loraMaxPower)
+         txPower = loraMaxPower;
+     if (txPower < INT8_MIN) // The driver raises this to its own floor
+         txPower = INT8_MIN;
+-    power = (int8_t)txPower;
+-
+-    LOG_INFO("Final Tx power: %d dBm", power);
++    LOG_INFO("Final Tx power: %d dBm", txPower);
++    return static_cast<int8_t>(txPower);
  }
  
  void RadioInterface::deliverToReceiver(meshtastic_MeshPacket *p)
 diff --git a/src/mesh/RadioInterface.h b/src/mesh/RadioInterface.h
-index 9e8d06a..5c8a640 100644
+index f8839a2..1794020 100644
 --- a/src/mesh/RadioInterface.h
 +++ b/src/mesh/RadioInterface.h
-@@ -343,6 +343,7 @@ class RadioInterface
+@@ -346,6 +346,7 @@ class RadioInterface
       * This function should be called by subclasses after setting their desired power.  It might lower it
       */
      void limitPower(int8_t MAX_POWER);
@@ -114,7 +120,7 @@ index 9e8d06a..5c8a640 100644
      /**
       * Save the frequency we selected for later reuse.
 diff --git a/src/mesh/RadioLibInterface.cpp b/src/mesh/RadioLibInterface.cpp
-index 6848898..f6752a6 100644
+index 59cd21e..66a47ac 100644
 --- a/src/mesh/RadioLibInterface.cpp
 +++ b/src/mesh/RadioLibInterface.cpp
 @@ -1,4 +1,8 @@
@@ -178,8 +184,8 @@ index 6848898..f6752a6 100644
      packetPool.release(p);
      return ERRNO_DISABLED;
  #endif
-@@ -403,6 +423,9 @@ bool RadioLibInterface::cancelSending(NodeNum from, PacketId id)
-     auto p = txQueue.remove(from, id);
+@@ -412,6 +432,9 @@ bool RadioLibInterface::releaseCancelled(meshtastic_MeshPacket *p, PacketId id)
+ {
      if (p) {
          RadioTxHooks::packetReleased(this, p);
 +#if RAK3401_LEGION_TRAFFIC
@@ -188,7 +194,7 @@ index 6848898..f6752a6 100644
          packetPool.release(p); // free the packet we just removed
      }
  
-@@ -704,13 +727,20 @@ void RadioLibInterface::onNotify(uint32_t notification)
+@@ -713,13 +736,20 @@ void RadioLibInterface::onNotify(uint32_t notification)
                  if (txp->tx_after && !Throttle::deadlinePassedAt(now, txp->tx_after)) {
                      // There's still some delay pending on this packet, so resume waiting for it to elapse
                      notifyLater(txp->tx_after - now, TRANSMIT_DELAY_COMPLETED, txTimerOverwrite);
@@ -210,7 +216,7 @@ index 6848898..f6752a6 100644
                      packetPool.release(bad);
                      setTransmitDelay();
                  } else if (action == RadioTxHook::PRETX_DEFER) {
-@@ -730,7 +760,15 @@ void RadioLibInterface::onNotify(uint32_t notification)
+@@ -739,7 +769,15 @@ void RadioLibInterface::onNotify(uint32_t notification)
                          // config, so skipping this only ever left the node deaf in standby.
                          rearmReceive();
                          setTransmitDelay();
@@ -227,7 +233,7 @@ index 6848898..f6752a6 100644
                          LOG_DEBUG_RADIO("CAD free");
                          if (peek)
                              LOG_DEBUG_RADIO("Preamble hold released, CAD clear %ums after the sighting",
-@@ -773,9 +811,9 @@ void RadioLibInterface::setTransmitDelay(bool allowShorten)
+@@ -782,9 +820,9 @@ void RadioLibInterface::setTransmitDelay(bool allowShorten)
          }
          scheduleTransmitDelayCompleted(p->tx_after - now, allowShorten);
      } else if (p->rx_snr == 0 && p->rx_rssi == 0) {
@@ -240,7 +246,7 @@ index 6848898..f6752a6 100644
           */
          startTransmitTimer(true, allowShorten);
      } else {
-@@ -838,6 +876,9 @@ void RadioLibInterface::clampToLateRebroadcastWindow(NodeNum from, PacketId id)
+@@ -847,6 +885,9 @@ void RadioLibInterface::clampToLateRebroadcastWindow(NodeNum from, PacketId id)
          if (txQueue.enqueue(p, &dropped)) {
              LOG_TRACE("Move queued packet to late rebroadcast window %ums from now", (uint32_t)(p->tx_after - millis()));
          } else {
@@ -250,7 +256,7 @@ index 6848898..f6752a6 100644
              packetPool.release(p);
          }
          if (dropped) {
-@@ -847,7 +888,8 @@ void RadioLibInterface::clampToLateRebroadcastWindow(NodeNum from, PacketId id)
+@@ -856,7 +897,8 @@ void RadioLibInterface::clampToLateRebroadcastWindow(NodeNum from, PacketId id)
  }
  
  /**
@@ -260,7 +266,7 @@ index 6848898..f6752a6 100644
   * @return Whether a pending packet was removed
   */
  bool RadioLibInterface::removePendingTXPacket(NodeNum from, PacketId id, uint32_t hop_limit_lt)
-@@ -856,6 +898,9 @@ bool RadioLibInterface::removePendingTXPacket(NodeNum from, PacketId id, uint32_
+@@ -865,6 +907,9 @@ bool RadioLibInterface::removePendingTXPacket(NodeNum from, PacketId id, uint32_
      if (p) {
          LOG_DEBUG_RADIO("Drop pending-TX packet 0x%08x, hop limit %d", p->id, p->hop_limit);
          RadioTxHooks::packetReleased(this, p);
@@ -270,7 +276,7 @@ index 6848898..f6752a6 100644
          packetPool.release(p);
          return true;
      }
-@@ -867,7 +912,11 @@ meshtastic_MeshPacket *RadioLibInterface::handleTransmitInterrupt()
+@@ -876,7 +921,11 @@ meshtastic_MeshPacket *RadioLibInterface::handleTransmitInterrupt()
  #if RAK3401_LEGION_APC
      legionApcTxEnded(true);
  #endif
@@ -283,7 +289,7 @@ index 6848898..f6752a6 100644
      meshtastic_MeshPacket *sent = detachSentPacket();
      powerMon->clearState(meshtastic_PowerMon_State_Lora_TXOn); // But our transmitter is definitely off now
      return sent;
-@@ -877,6 +926,9 @@ void RadioLibInterface::completeSending()
+@@ -886,6 +935,9 @@ void RadioLibInterface::completeSending()
  {
  #if RAK3401_LEGION_APC
      legionApcTxEnded(false);
@@ -293,7 +299,7 @@ index 6848898..f6752a6 100644
  #endif
      finishSentPacket(detachSentPacket());
  }
-@@ -910,6 +962,9 @@ void RadioLibInterface::finishSentPacket(meshtastic_MeshPacket *p)
+@@ -919,6 +971,9 @@ void RadioLibInterface::finishSentPacket(meshtastic_MeshPacket *p)
      printPacket("Completed sending", p);
  
      // We are done sending that packet, release it
@@ -303,7 +309,7 @@ index 6848898..f6752a6 100644
      packetPool.release(p);
  }
  
-@@ -1600,6 +1655,9 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
+@@ -1636,6 +1691,9 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
          LOG_WARN("Drop Tx packet: LoRa Tx disabled");
          // Never reaches completeSending(), so any per-packet radio state has to be released here.
          RadioTxHooks::packetReleased(this, txp);
@@ -313,7 +319,7 @@ index 6848898..f6752a6 100644
          packetPool.release(txp);
          // We got here through isChannelActive(), which left the chip in standby for a transmit that is
          // no longer happening. Without this the node stays deaf until something else re-arms it.
-@@ -1633,6 +1691,9 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
+@@ -1669,6 +1727,9 @@ bool RadioLibInterface::startSend(meshtastic_MeshPacket *txp)
              lastTxStart = Time::getMillis();
  #if RAK3401_LEGION_APC
              legionApcTxStarted(txp->from, txp->id, isFromUs(txp), getPacketTime(txp), lastTxStart);
@@ -324,7 +330,7 @@ index 6848898..f6752a6 100644
              printPacket("Started Tx", txp);
  #ifdef LED_LORA
 diff --git a/src/mesh/Router.cpp b/src/mesh/Router.cpp
-index 022ef53..9788e26 100644
+index 8d205a7..97d8e63 100644
 --- a/src/mesh/Router.cpp
 +++ b/src/mesh/Router.cpp
 @@ -1,4 +1,7 @@
@@ -335,7 +341,7 @@ index 022ef53..9788e26 100644
  #include "AdminKeys.h"
  #include "Channels.h"
  #include "CryptoEngine.h"
-@@ -667,6 +670,10 @@ ErrorCode Router::send(meshtastic_MeshPacket *p)
+@@ -683,6 +686,10 @@ ErrorCode Router::send(meshtastic_MeshPacket *p)
          }
      }
  
@@ -346,7 +352,7 @@ index 022ef53..9788e26 100644
      // If the packet is not yet encrypted, do so now
      if (p->which_payload_variant == meshtastic_MeshPacket_decoded_tag) {
          ChannelIndex chIndex = p->channel; // keep as a local because we are about to change it
-@@ -707,7 +714,12 @@ ErrorCode Router::send(meshtastic_MeshPacket *p)
+@@ -723,7 +730,12 @@ ErrorCode Router::send(meshtastic_MeshPacket *p)
      }
  
      assert(iface); // This should have been detected already in sendLocal (or we just received a packet from outside)
@@ -360,7 +366,7 @@ index 022ef53..9788e26 100644
  }
  
  ErrorCode Router::sendTransparent(meshtastic_MeshPacket *p)
-@@ -1721,6 +1733,11 @@ void Router::dispatchReceived(meshtastic_MeshPacket *p, RxSource src)
+@@ -1814,6 +1826,11 @@ void Router::dispatchReceived(meshtastic_MeshPacket *p, RxSource src)
          printPacket("packet decoding failed or skipped (no PSK?)", p);
      }
  

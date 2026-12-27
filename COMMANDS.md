@@ -2,7 +2,7 @@
 
 [Overview](README.md) · [Automatic features](AUTOMATIC-FEATURES.md) · [Rescue backup](RECOVERY.md) · [Energy recovery](ENERGY-RECOVERY.md) · [APC](APC.md) · [Antispam](ANTISPAM.md)
 
-These commands are available in **Legion 0.7.3**. The requesting node and
+These commands are available in **Legion 0.7.4**. The requesting node and
 phone app can use standard Meshtastic. See the
 [feature summary](README.md#what-legion-adds).
 
@@ -443,7 +443,7 @@ stale results. Other commands remain available while a trace waits.
 Illustrative reply:
 
 ```text
-2.8.3.Legion0.7.2 !abcdef01 up:194400s
+2.8.4.Legion0.7.4 !abcdef01 up:194400s
 CPU:29.25 / max 34.50C BAT:82% 4.01 / min 3.96V
 N:-116 peak:-88dBm n:600
 RX:450 BAD:7 TX:32 REL:24 DROP:2

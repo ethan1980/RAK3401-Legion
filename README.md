@@ -9,9 +9,9 @@
 </p>
 
 Meshtastic firmware for the **RAK3401 1W with RAK13302**.
-Current release: **Legion 0.7.3**, based on Meshtastic **v2.8.3.65961e2 Alpha**
-at [`65961e2`](https://github.com/meshtastic/firmware/commit/65961e2cd524f1746e855357c1991a9d3f639892).
-The node reports **`2.8.3.Legion0.7.3`**.
+Current release: **Legion 0.7.4**, based on Meshtastic **v2.8.4.518d1da Alpha**
+at [`518d1da`](https://github.com/meshtastic/firmware/commit/518d1da5acdee1ac7d61f186f7c8f7dc87c5210a).
+The node reports **`2.8.4.Legion0.7.4`**.
 
 Legion focuses on this kit's radio operation, energy resilience and private
 remote tools. Current consumption and battery-life gains have not been measured.

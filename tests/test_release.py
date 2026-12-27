@@ -884,7 +884,7 @@ class ReleaseValidationTests(unittest.TestCase):
                 release.prepare_release(self.directory, self.commit)
             self.manifest[field] = original
 
-    def test_v073_requires_observation_scope_and_safe_production_settings(self):
+    def v073_manifest(self):
         self.v072_manifest()
         self.manifest.update(
             legion_version="0.7.3",
@@ -912,6 +912,37 @@ class ReleaseValidationTests(unittest.TestCase):
             debug_logging=False,
         )
         self.manifest["control_commands"] += ["hopstats", "relays", "watch", "sys"]
+
+    def test_v074_keeps_v073_features_and_rejects_other_bases(self):
+        self.v073_manifest()
+        self.manifest.update(
+            legion_version="0.7.4",
+            meshtastic_version="2.8.4",
+            advertised_firmware_version="2.8.4.Legion0.7.4",
+            upstream_release="v2.8.4.518d1da Alpha",
+            commit="518d1da5acdee1ac7d61f186f7c8f7dc87c5210a",
+        )
+        self.write_manifest()
+        result = release.prepare_release(self.directory, self.commit)
+        self.assertEqual(result["tag"], "legion-v0.7.4-aaaaaaa")
+        self.assertFalse(result["prerelease"])
+        self.assertIn("2.8.4.Legion0.7.4", result["notes"])
+        self.assertNotIn("# Legion 0.7.3", result["notes"])
+        for field, invalid in (
+            ("commit", "65961e2cd524f1746e855357c1991a9d3f639892"),
+            ("upstream_release", "v2.8.4.24904d0 Alpha"),
+            ("persistent_arm", False),
+            ("watch", False),
+        ):
+            original = self.manifest[field]
+            self.manifest[field] = invalid
+            self.write_manifest()
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                release.prepare_release(self.directory, self.commit)
+            self.manifest[field] = original
+
+    def test_v073_requires_observation_scope_and_safe_production_settings(self):
+        self.v073_manifest()
         self.write_manifest()
         result = release.prepare_release(self.directory, self.commit)
         self.assertEqual(result["tag"], "legion-v0.7.3-aaaaaaa")

@@ -388,20 +388,20 @@ index d3aa404..3a9c2ba 100644
          result.valid = parser.end();
      return result;
 diff --git a/src/modules/RoutingModule.cpp b/src/modules/RoutingModule.cpp
-index 1ed9b0f..6a87431 100644
+index 8d59656..a3bfa3b 100644
 --- a/src/modules/RoutingModule.cpp
 +++ b/src/modules/RoutingModule.cpp
-@@ -5,6 +5,9 @@
- #include "Router.h"
- #include "configuration.h"
- #include "main.h"
+@@ -8,6 +8,9 @@
+ #if !MESHTASTIC_EXCLUDE_ADMIN
+ #include "modules/AdminModule.h"
+ #endif
 +#if RAK3401_LEGION_CONTROL
 +#include "LegionControlModule.h"
 +#endif
  
  RoutingModule *routingModule;
  
-@@ -29,6 +32,11 @@ bool RoutingModule::handleReceivedProtobuf(const meshtastic_MeshPacket &mp, mesh
+@@ -31,6 +34,11 @@ bool RoutingModule::handleReceivedProtobuf(const meshtastic_MeshPacket &mp, mesh
  
      printPacket("Routing sniffing", &mp);
      router->sniffReceived(&mp, r);
@@ -411,8 +411,8 @@ index 1ed9b0f..6a87431 100644
 +        legionControlObserveTraceError(mp, r->error_reason);
 +#endif
  
-     // FIXME - move this to a non promsicious PhoneAPI module?
-     // Note: we are careful not to send back packets that started with the phone back to the phone
+ #if !MESHTASTIC_EXCLUDE_ADMIN
+     // AdminModule passes remote admin to the client itself, holding back a response it did not ask for
 diff --git a/src/modules/TraceRouteModule.cpp b/src/modules/TraceRouteModule.cpp
 index 702dd54..4dd8171 100644
 --- a/src/modules/TraceRouteModule.cpp

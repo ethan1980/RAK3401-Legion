@@ -353,6 +353,43 @@ void test_072_aliases_queries_and_peer_revalidation()
     assert(!(database.nodes[0].bitfield & NODEINFO_BITFIELD_IS_IGNORED_MASK));
 }
 
+void test_074_preferences_across_filesystem_repair()
+{
+    reset();
+    nameRuleFile.clear();
+    assert(legionResaveNameIgnores() && nameRuleFile.empty());
+    assert(legionReadAutoArmLocked() == LegionAutoArmState::Missing);
+    {
+        TestModule module;
+        deliver(module, "/arm PSVR");
+        assert(legionReadAutoArmLocked() != LegionAutoArmState::On);
+    }
+
+    assert(legionSetNameIgnored("Repair test", true) == LegionIgnoreResult::Saved);
+    assert(legionWriteAutoArm(true));
+    const auto savedNames = nameRuleFile;
+    const auto savedArm = autoArmFile;
+    assert(legionReadAutoArmLocked() == LegionAutoArmState::On);
+
+    // Simulate the format between capture under spiLock and the subsequent SafeFile writes.
+    nameRuleFile.clear();
+    autoArmFile.clear();
+    flashSafe = false;
+    assert(!legionResaveNameIgnores() && !legionWriteAutoArm(true));
+    assert(nameRuleFile.empty() && autoArmFile.empty());
+    flashSafe = true;
+    nameRuleSaveFails = true;
+    assert(!legionResaveNameIgnores() && nameRuleFile.empty());
+    nameRuleSaveFails = false;
+    assert(legionResaveNameIgnores() && nameRuleFile == savedNames);
+    assert(legionWriteAutoArm(true) && autoArmFile == savedArm);
+    autoArmFile[0] ^= 1;
+    assert(legionReadAutoArmLocked() == LegionAutoArmState::Invalid);
+    assert(legionSetNameIgnored("Repair test", false) == LegionIgnoreResult::Saved);
+    nameRuleFile.clear();
+    reset();
+}
+
 void test_072_permanent_arm_restart_and_save_failures()
 {
     reset();
@@ -2169,6 +2206,7 @@ int main()
     RUN(test_drakarys_command_and_rf_isolation);
     RUN(test_072_aliases_queries_and_peer_revalidation);
     RUN(test_072_permanent_arm_restart_and_save_failures);
+    RUN(test_074_preferences_across_filesystem_repair);
     RUN(test_changed_keys_and_pending_destination);
     RUN(test_control_authorization_and_power);
     RUN(test_reboot_deadline_rollover_and_failure);

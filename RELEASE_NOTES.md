@@ -1,3 +1,10 @@
+# Legion 0.7.4
+
+Legion 0.7.4 moves from Meshtastic **v2.8.3.65961e2** to **v2.8.4.518d1da Alpha**
+and reports **`2.8.4.Legion0.7.4`**.
+
+---
+
 # Legion 0.7.3
 
 Legion 0.7.3 uses the approved Meshtastic **v2.8.3.65961e2 Alpha** release,
